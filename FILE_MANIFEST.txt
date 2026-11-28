@@ -1,0 +1,202 @@
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║          MCP ADAPTIVE GATEWAY  –  FILE MANIFEST                                ║
+║          Project: Learned / Adaptive Routing Policy for MCP Tool Calls         ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+Each entry follows the format:
+  PATH                    ROLE / WHAT IT DOES
+════════════════════════════════════════════════════════════════════════════════════
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ENTRY POINT & CONFIGURATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+gateway/server.py
+  FastAPI application. Exposes four HTTP endpoints:
+    POST /find_tools    – fan-out tool discovery across all MCP servers
+    POST /call_tool     – direct, single-shot MCP tool invocation
+    POST /run_code      – sandboxed Python execution (code-mode)
+    POST /route_task    – let the AdaptiveRouter choose mode automatically
+    GET  /health        – liveness probe
+    GET  /audit/recent  – last N audit entries
+  Wires together: MCPConnectionPool, PolicyEngine, AdaptiveRouter,
+  ApprovalHook, AuditLogger on startup / teardown.
+
+gateway/servers.yaml
+  Declarative list of MCP servers the gateway connects to.
+  Each entry: id, transport (stdio|sse|websocket), url/command, tags, env vars.
+  Edit this to add/remove MCP backends without code changes.
+
+gateway/mcp_pool.py
+  MCPConnectionPool.  Manages async connections to every MCP server in
+  servers.yaml.  Provides:
+    connect_all() / disconnect_all()  – lifecycle
+    find_tools(query, tags, server_ids) – fuzzy/tag-filtered tool discovery
+    call_tool(server_id, tool_name, arguments) – single tool invocation
+  Stubs use synthetic data; replace _connect() and call_tool() internals
+  with the real MCP Python SDK for production use.
+
+gateway/approval.py
+  ApprovalHook.  Human-in-the-loop gate for high/medium-risk operations.
+  Flow: gateway calls request(task_id, payload) → suspends via asyncio.Event
+  → external reviewer POSTs to decide(task_id, approved) → event unblocks.
+  Configurable timeout (default 120 s).  In production wire to Slack/email.
+
+requirements.txt
+  Python dependency list (fastapi, uvicorn, pyyaml, httpx, numpy,
+  scikit-learn, openai, pytest).
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ADAPTIVE ROUTER  (the core research contribution)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+router/adaptive.py
+  AdaptiveRouter.  Central routing engine. Per-task decision pipeline:
+    1. Cache check  – returns cached result for idempotent direct calls
+    2. FeatureExtractor.extract()  – build 8-dim feature vector
+    3. _decide()  – safety override → ML model → heuristic fallback
+    4. Execute via MCPConnectionPool or CodeRunner
+    5. record_outcome()  – update rolling stats & trigger model retrain
+  Also exposes route() (async, called by /route_task endpoint).
+  RESEARCH NOTE: This is where static-heuristic routers stop.  Here the
+  LogisticRegression model is retrained every 10 successful observations,
+  replacing heuristics once MIN_SAMPLES (20) are collected.
+
+router/feature_extractor.py
+  FeatureExtractor.  Converts a natural-language task description + metadata
+  into the 8-dimensional float vector consumed by the router.
+  Features:
+    [0] estimated_tool_calls  – regex count of coordination words + arg depth
+    [1] result_size_score     – keyword + tool-name heuristic (0=small, 1=big)
+    [2] chaining_needed       – 0/1 flag from "then"/"pipe"/chaining keywords
+    [3] risk_score            – low=0.0 / medium=0.5 / high=1.0
+    [4] cache_hit_prob        – proxy: stable short args → high probability
+    [5] direct_success_rate   – rolling rate from RollingStats
+    [6] code_success_rate     – rolling rate from RollingStats
+    [7] direct_latency_norm   – direct avg latency normalised to [0,1]
+
+router/code_runner.py
+  CodeRunner.  Sandboxed synchronous Python executor.
+  Safety layers:
+    • Restricted __builtins__ (no open/exec/os/sys/socket/subprocess)
+    • asyncio.wait_for() hard timeout (default 10 s)
+    • stdout captured and truncated to MAX_OUTPUT_BYTES (64 KB)
+    • Result returned via local_ns["result"] variable convention
+  For production: replace exec() with gVisor / Firecracker / Wasm sandbox.
+
+router/tradeoff_model.py
+  TradeoffModel.  Empirical cost–latency–accuracy crossover model.
+  Buckets observations into (tool_calls_level, result_large, chaining, risk)
+  cells and maintains per-(cell, mode) running stats.
+  Provides:
+    crossover_point(features)         – which mode wins on each axis
+    pareto_mode(features, weights)    – weighted Pareto-optimal mode
+  RESEARCH NOTE: Addresses the gap identified in the literature – published
+  comparisons are one-sided vendor benchmarks.  This module is the foundation
+  for a rigorous crossover-point study.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+POLICY ENGINE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+policy/engine.py
+  PolicyEngine.  YAML-driven allow / deny / require_approval rule evaluator.
+  Rules are matched top-to-bottom; first match wins (like iptables).
+  Matching supports exact strings and glob patterns (fnmatch).
+  Supports live hot-reload (reload() re-reads policy.yaml without restart).
+  RESEARCH NOTE: Safety-aware routing runs here – risk_level drives both
+  the policy decision and the router's mode override (high risk → direct).
+
+policy/policy.yaml
+  Declarative security policy consumed by PolicyEngine.
+  Current rules (in priority order):
+    1. block_destructive_tools    deny  delete_* / drop_* / remove_* tools
+    2. approve_high_risk_direct   require_approval  for high-risk call_tool
+    3. approve_code_medium_plus   require_approval  for run_code at medium/high
+    4. approve_high_risk_route    require_approval  for high-risk route_task
+    5. block_anon_code            deny  anonymous callers from run_code
+  Edit this file to change gate behaviour without touching Python code.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+AUDIT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+audit/logger.py
+  AuditLogger.  Thread-safe append-only structured event log.
+  Every gateway operation writes a JSON line to audit/audit.log.
+  An in-memory deque (1000 entries) backs /audit/recent for fast queries.
+  Provides stats() for per-event success rates and average latencies.
+  RESEARCH NOTE: This is the data collection layer for the cost–latency–
+  accuracy study.  Token counts, latency, and mode decisions are captured here.
+
+audit/audit.log   [GENERATED AT RUNTIME]
+  JSONL file of every gateway event.  Never truncated; rotate externally.
+  Schema per line: ts, event, request_id, server_id?, tool_name?,
+                   caller, risk_level, mode?, status, latency_ms, error?
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+DEMO AGENT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+agents/demo_agent.py
+  OpenAI Agents SDK demo that uses the gateway as its tool backend.
+  Flow:
+    1. POST /find_tools  → build OpenAI function-call tool list
+    2. Stream completions; on tool_call event → POST /route_task
+    3. Feed tool result back; loop until no more tool calls
+  Run: OPENAI_API_KEY=sk-... python agents/demo_agent.py "your query"
+  Env vars: GATEWAY_URL (default http://localhost:8000), OPENAI_API_KEY.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TESTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+tests/test_gateway.py
+  Pytest suite covering all five subsystems:
+    TestPolicyEngine      – deny/allow/glob/approval rules
+    TestFeatureExtractor  – vector length, risk scores, chaining detection
+    TestCodeRunner        – math, stdout capture, timeout, blocked imports
+    TestTradeoffModel     – crossover unknowns, observation-driven winners
+    TestApprovalHook      – async approve/deny/unknown-task scenarios
+  Run: pytest tests/ -v
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ARCHITECTURE SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Request flow for POST /route_task:
+
+  Agent / Client
+      │
+      ▼
+  gateway/server.py          ← FastAPI app, auth, lifespan
+      │
+      ├─ policy/engine.py    ← YAML rule evaluation (allow/deny/approve)
+      │      └─ policy/policy.yaml
+      │
+      ├─ gateway/approval.py ← Human gate for high/medium risk
+      │
+      ├─ router/adaptive.py  ← Feature extraction → ML/heuristic decide → execute
+      │      ├─ router/feature_extractor.py   (8-dim feature vector)
+      │      ├─ router/tradeoff_model.py      (cost/latency/accuracy study)
+      │      └─ router/code_runner.py         (sandboxed Python exec)
+      │
+      ├─ gateway/mcp_pool.py ← Connection pool to MCP servers
+      │      └─ gateway/servers.yaml
+      │
+      └─ audit/logger.py     ← Append-only JSONL event log
+
+
+Research contributions addressed by this codebase:
+  ① Learned routing policy          router/adaptive.py + feature_extractor.py
+  ② Cost–latency–accuracy model     router/tradeoff_model.py
+  ③ Caching + compression in mode   router/adaptive.py (_cache dict)
+  ④ Safety-aware routing            policy/engine.py + router/adaptive.py
+                                    (_decide() safety override)

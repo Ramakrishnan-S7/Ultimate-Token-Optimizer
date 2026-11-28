@@ -1,0 +1,34 @@
+# gateway/servers.yaml
+# ─────────────────────────────────────────────────────────────────────────────
+# MCP server pool configuration.
+# Each entry defines one MCP server the gateway maintains a connection to.
+# ─────────────────────────────────────────────────────────────────────────────
+
+servers:
+
+  - id: web_search
+    transport: sse
+    url: "http://localhost:9001/sse"
+    tags: [search, read, external]
+    description: "Web search MCP server (Brave / Tavily)"
+
+  - id: filesystem
+    transport: stdio
+    command: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp/workspace"]
+    tags: [filesystem, read, write]
+    description: "Local filesystem MCP server"
+
+  - id: database
+    transport: stdio
+    command: ["python", "-m", "mcp_server_sqlite", "--db", "/tmp/data.db"]
+    tags: [database, read, write]
+    description: "SQLite database MCP server"
+
+  - id: communication
+    transport: sse
+    url: "http://localhost:9002/sse"
+    tags: [communication, write, external]
+    description: "Email / Slack notification MCP server"
+    env:
+      SMTP_HOST: "smtp.example.com"
+      SMTP_PORT: "587"

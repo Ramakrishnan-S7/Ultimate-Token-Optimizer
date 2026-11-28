@@ -1,0 +1,61 @@
+# policy/policy.yaml
+# ───────────────────────────────────────────────────────────────────────────
+# MCP Adaptive Gateway – Security Policy
+# Rules are evaluated top-to-bottom; first match wins.
+# default_action applies when no rule matches.
+# ───────────────────────────────────────────────────────────────────────────
+
+version: "1"
+default_action: allow
+
+rules:
+
+  # ── Destructive tools always denied ─────────────────────────────────────
+  - id: block_destructive_tools
+    match:
+      operation: call_tool
+      tool_name:
+        - "delete_*"
+        - "drop_*"
+        - "remove_*"
+        - "truncate_*"
+        - "wipe_*"
+    action: deny
+    reason: "Destructive tools are blocked; request an admin override"
+
+  # ── High-risk direct calls require human approval ────────────────────────
+  - id: approve_high_risk_direct
+    match:
+      operation: call_tool
+      risk_level: high
+    action: require_approval
+    reason: "High-risk direct calls require reviewer approval"
+
+  # ── Code mode with any elevated risk requires approval ───────────────────
+  - id: approve_code_medium_plus
+    match:
+      operation: run_code
+      risk_level:
+        - medium
+        - high
+    action: require_approval
+    reason: "Code-mode execution at medium/high risk requires approval"
+
+  # ── Auto-route tasks with high risk → always to direct (not code) ────────
+  - id: approve_high_risk_route
+    match:
+      operation: route_task
+      risk_level: high
+    action: require_approval
+    reason: "High-risk routed tasks require approval"
+
+  # ── Block unauthenticated callers from run_code ──────────────────────────
+  - id: block_anon_code
+    match:
+      operation: run_code
+      caller: anonymous
+    action: deny
+    reason: "Anonymous callers may not execute code"
+
+  # ── Allow everything else ────────────────────────────────────────────────
+  # (handled by default_action: allow above)
