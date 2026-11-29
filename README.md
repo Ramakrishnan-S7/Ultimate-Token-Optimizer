@@ -1,2 +1,2 @@
 # Ultimate-Token-Optimizer
-A Hackathon Project
+⭐ A Hackathon Project ⭐ 
