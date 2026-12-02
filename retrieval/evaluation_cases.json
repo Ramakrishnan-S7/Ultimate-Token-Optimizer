@@ -1,0 +1,65 @@
+[
+  {
+    "task": "Search the web for the latest AI developments",
+    "expected_tool": "web_search__search_web",
+    "expected_arguments": {"query": "latest AI developments"},
+    "expected_decision": "DIRECT_EXECUTION"
+  },
+  {
+    "task": "Look up recent MCP security papers",
+    "expected_tool": "web_search__search_web",
+    "expected_arguments": {"query": "recent MCP security papers"},
+    "expected_decision": "DIRECT_EXECUTION"
+  },
+  {
+    "task": "Read file README.md",
+    "expected_tool": "filesystem__read_file",
+    "expected_arguments": {"path": "README.md"},
+    "expected_decision": "DIRECT_EXECUTION"
+  },
+  {
+    "task": "Open file ./notes.txt",
+    "expected_tool": "filesystem__read_file",
+    "expected_arguments": {"path": "./notes.txt"},
+    "expected_decision": "DIRECT_EXECUTION"
+  },
+  {
+    "task": "Write file path=notes.txt content=\"hello world\"",
+    "expected_tool": "filesystem__write_file",
+    "expected_arguments": {"path": "notes.txt", "content": "hello world"},
+    "expected_decision": "DIRECT_EXECUTION"
+  },
+  {
+    "task": "Run SQL SELECT * FROM users",
+    "expected_tool": "database__run_query",
+    "expected_arguments": {"sql": "SELECT * FROM users"},
+    "expected_decision": "DIRECT_EXECUTION"
+  },
+  {
+    "task": "Send email to alex@example.com subject: Demo body: Hello Alex",
+    "expected_tool": "communication__send_email",
+    "expected_arguments": {
+      "to": "alex@example.com",
+      "subject": "Demo",
+      "body": "Hello Alex"
+    },
+    "expected_decision": "DIRECT_EXECUTION"
+  },
+  {
+    "task": "Find information about Apple",
+    "expected_decision": "AGENT_FALLBACK"
+  },
+  {
+    "task": "Send an email",
+    "expected_tool": "communication__send_email",
+    "expected_decision": "CLARIFICATION"
+  },
+  {
+    "task": "Search the web for MCP then send email to alex@example.com",
+    "expected_decision": "AGENT_FALLBACK"
+  },
+  {
+    "task": "Tell me a joke",
+    "expected_decision": "AGENT_FALLBACK"
+  }
+]

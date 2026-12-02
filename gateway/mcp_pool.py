@@ -115,6 +115,10 @@ class MCPConnectionPool:
             raise ValueError(f"Unknown server: {server_id!r}")
         if not srv.connected:
             raise RuntimeError(f"Server {server_id!r} not connected")
+        if not any(tool.get("name") == tool_name for tool in srv._tools_cache):
+            raise ValueError(
+                f"Tool {tool_name!r} is not registered on server {server_id!r}"
+            )
 
         # Stub: simulate execution latency + return synthetic result
         await asyncio.sleep(0.05)
@@ -124,55 +128,119 @@ class MCPConnectionPool:
 # ── Helpers / stubs ───────────────────────────────────────────────────────────
 
 def _synthetic_tools(server_id: str, tags: list[str]) -> list[dict]:
-    base = [
-        {
+    base = {
+        "web_search": [{
             "name": "search_web",
             "description": "Search the web and return top results",
-            "input_schema": {"query": "string"},
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Search terms or a question to look up",
+                    },
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
             "tags": ["search", "read"],
             "avg_latency_ms": 400,
             "avg_tokens_in": 50,
             "avg_tokens_out": 300,
-        },
-        {
+        }],
+        "filesystem": [{
             "name": "read_file",
             "description": "Read a file from the filesystem",
-            "input_schema": {"path": "string"},
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Path of the file to read",
+                    },
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
             "tags": ["filesystem", "read"],
             "avg_latency_ms": 20,
             "avg_tokens_in": 30,
             "avg_tokens_out": 1000,
-        },
-        {
+        }, {
             "name": "write_file",
             "description": "Write content to a file",
-            "input_schema": {"path": "string", "content": "string"},
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Path of the file to write",
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "Text content to write",
+                    },
+                },
+                "required": ["path", "content"],
+                "additionalProperties": False,
+            },
             "tags": ["filesystem", "write"],
             "avg_latency_ms": 25,
             "avg_tokens_in": 1050,
             "avg_tokens_out": 10,
-        },
-        {
+        }],
+        "database": [{
             "name": "run_query",
             "description": "Execute a SQL query and return results",
-            "input_schema": {"sql": "string"},
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "sql": {
+                        "type": "string",
+                        "description": "SQL statement to execute",
+                    },
+                },
+                "required": ["sql"],
+                "additionalProperties": False,
+            },
             "tags": ["database", "read"],
             "avg_latency_ms": 150,
             "avg_tokens_in": 100,
             "avg_tokens_out": 2000,
-        },
-        {
+        }],
+        "communication": [{
             "name": "send_email",
             "description": "Send an email to a recipient",
-            "input_schema": {"to": "string", "subject": "string", "body": "string"},
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "to": {
+                        "type": "string",
+                        "format": "email",
+                        "description": "Recipient email address",
+                    },
+                    "subject": {
+                        "type": "string",
+                        "description": "Email subject",
+                    },
+                    "body": {
+                        "type": "string",
+                        "description": "Email body",
+                    },
+                },
+                "required": ["to", "subject", "body"],
+                "additionalProperties": False,
+            },
             "tags": ["communication", "write"],
             "avg_latency_ms": 200,
             "avg_tokens_in": 200,
             "avg_tokens_out": 20,
-        },
+        }],
+    }
+    return [
+        {**tool, "server_tags": tags}
+        for tool in base.get(server_id, [])
     ]
-    # Tag tools with server origin
-    return [{**t, "server_tags": tags} for t in base]
 
 
 def _synthetic_result(tool_name: str, arguments: dict) -> dict:

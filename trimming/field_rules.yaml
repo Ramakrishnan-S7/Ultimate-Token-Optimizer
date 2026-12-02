@@ -1,0 +1,21 @@
+# Per-tool field allowlists. Tools not listed use safe_default_fields.
+safe_default_fields:
+  - output
+  - result
+  - results
+  - items
+  - count
+  - total
+  - status
+  - summary
+  - tool
+
+tools:
+  search_web:
+    fields: [title, url, snippet, score]
+  read_file:
+    fields: [path, content, size, lines]
+  run_query:
+    fields: [columns, rows, row_count, total_amount, amount]
+  send_email:
+    fields: [status, recipient, sent]
