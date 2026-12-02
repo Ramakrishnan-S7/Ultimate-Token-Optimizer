@@ -118,6 +118,95 @@ class TestFeatureExtractor:
             assert all(0.0 <= x <= 10.0 for x in f), f"out of range: {f}"
 
 
+# ─── Adaptive Mode Selection Tests ────────────────────────────────────────────
+
+class TestAdaptiveRouterModes:
+    def test_large_single_call_uses_trim_path(self):
+        from router.adaptive import AdaptiveRouter
+
+        features = [1.0, 1.0, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1]
+        assert AdaptiveRouter._heuristic(features) == "direct"
+
+    def test_chained_task_uses_code_path(self):
+        from router.adaptive import AdaptiveRouter
+
+        features = [2.0, 0.4, 1.0, 0.0, 0.5, 0.9, 0.85, 0.1]
+        assert AdaptiveRouter._heuristic(features) == "code"
+
+    def test_many_calls_use_code_path(self):
+        from router.adaptive import AdaptiveRouter
+
+        features = [4.0, 0.2, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1]
+        assert AdaptiveRouter._heuristic(features) == "code"
+
+    def test_learned_model_cannot_send_simple_task_to_code(self):
+        from router.adaptive import AdaptiveRouter
+
+        router = AdaptiveRouter(pool=None, runner=None, audit=None)
+        router._model = MagicMock()
+        router._model.predict_proba.return_value = [[0.0, 1.0]]
+        features = [1.0, 1.0, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1]
+
+        assert router._decide(features, "low") == "direct"
+
+    def test_route_reports_trim_for_direct_calls_and_cache_hits(self):
+        from router.adaptive import AdaptiveRouter
+
+        class FakePool:
+            calls = 0
+
+            async def call_tool(self, *_args):
+                self.calls += 1
+                return {"results": ["one", "two"]}
+
+        class UnusedRunner:
+            async def execute(self, *_args, **_kwargs):
+                raise AssertionError("simple tasks should not use code mode")
+
+        pool = FakePool()
+        router = AdaptiveRouter(pool, UnusedRunner(), audit=None)
+        task = {
+            "task_id": "simple-task",
+            "description": "get all results",
+            "server_id": "web_search",
+            "tool_name": "search_web",
+            "arguments": {"query": "example"},
+            "risk_level": "low",
+        }
+
+        first = asyncio.run(router.route(**task))
+        second = asyncio.run(router.route(**{**task, "task_id": "cached-task"}))
+
+        assert first["mode"] == "trim"
+        assert first["execution_mode"] == "direct"
+        assert second["mode"] == "trim"
+        assert second["execution_mode"] == "cache"
+        assert pool.calls == 1
+
+    def test_chained_route_uses_code_mode(self):
+        from router.adaptive import AdaptiveRouter
+
+        class UnusedPool:
+            async def call_tool(self, *_args):
+                raise AssertionError("chained tasks should use code mode")
+
+        class FakeRunner:
+            async def execute(self, *_args, **_kwargs):
+                return {"result": "combined", "error": None}
+
+        router = AdaptiveRouter(UnusedPool(), FakeRunner(), audit=None)
+        result = asyncio.run(router.route(
+            task_id="chained-task",
+            description="search the web then summarize the results",
+            server_id="web_search",
+            tool_name="search_web",
+            arguments={"query": "example"},
+        ))
+
+        assert result["mode"] == "code"
+        assert result["execution_mode"] == "code"
+
+
 # ─── Code Runner Tests ────────────────────────────────────────────────────────
 
 class TestCodeRunner:
@@ -127,35 +216,35 @@ class TestCodeRunner:
         return CodeRunner()
 
     def test_simple_math(self, runner):
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             runner.execute("result = 2 + 2")
         )
         assert result["result"] == 4
         assert result["error"] is None
 
     def test_print_captured(self, runner):
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             runner.execute("print('hello world')")
         )
         assert "hello world" in result["stdout"]
 
     def test_timeout(self, runner):
-        code = "import time; time.sleep(999)"
-        result = asyncio.get_event_loop().run_until_complete(
+        code = "import time; time.sleep(12)"
+        result = asyncio.run(
             runner.execute(code)
         )
         assert result["error"] is not None
         assert "timed out" in result["error"].lower() or result["error"]
 
     def test_blocked_import(self, runner):
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             runner.execute("import os; result = os.listdir('/')")
         )
         # os is not in safe builtins, so this should raise NameError
         assert result["error"] is not None or result["result"] is None
 
     def test_context_injection(self, runner):
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             runner.execute("result = x * 2", context={"x": 21})
         )
         assert result["result"] == 42
@@ -215,7 +304,7 @@ class TestApprovalHook:
             asyncio.create_task(approve_later())
             return await hook.request("task-1", {"payload": "test"})
 
-        result = asyncio.get_event_loop().run_until_complete(scenario())
+        result = asyncio.run(scenario())
         assert result is True
 
     def test_deny_resolves(self, hook):
@@ -226,9 +315,79 @@ class TestApprovalHook:
             asyncio.create_task(deny_later())
             return await hook.request("task-2", {"payload": "test"})
 
-        result = asyncio.get_event_loop().run_until_complete(scenario())
+        result = asyncio.run(scenario())
         assert result is False
 
     def test_decide_unknown_task(self, hook):
         result = hook.decide("nonexistent", approved=True)
         assert result is False
+
+
+def test_route_task_returns_trimmed_result_with_explicit_mode(monkeypatch):
+    from gateway import server
+
+    mocked_policy = MagicMock()
+    mocked_policy.evaluate.return_value = MagicMock(action="allow")
+    mocked_router = MagicMock()
+    mocked_router.route = AsyncMock(return_value={
+        "mode": "trim",
+        "execution_mode": "direct",
+        "result": {"status": "ok", "unused": "drop this"},
+        "features": [1.0, 0.0, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1],
+        "requires_approval": False,
+    })
+    mocked_audit = MagicMock()
+    monkeypatch.setattr(server, "policy", mocked_policy, raising=False)
+    monkeypatch.setattr(server, "router", mocked_router, raising=False)
+    monkeypatch.setattr(server, "audit", mocked_audit, raising=False)
+
+    response = asyncio.run(server.route_task(server.RouteTaskRequest(
+        description="check status",
+        server_id="internal",
+        tool_name="check_status",
+    )))
+
+    assert response["mode"] == "trim"
+    assert response["execution_mode"] == "direct"
+    assert response["result_id"]
+    assert response["result"]["status"] == "ok"
+
+
+def test_find_tools_ranks_candidates_from_the_user_query(monkeypatch):
+    from gateway import server
+
+    monkeypatch.setenv("TOOL_RETRIEVAL_MODE", "bm25")
+    mocked_policy = MagicMock()
+    mocked_policy.evaluate.return_value = MagicMock(action="allow")
+    mocked_pool = MagicMock()
+    mocked_pool.servers = {
+        "web_search": MagicMock(),
+        "communication": MagicMock(),
+    }
+    mocked_pool.find_tools = AsyncMock(return_value=[
+        {
+            "name": "search_web",
+            "description": "Search the web for recent news",
+            "input_schema": {"query": "string"},
+            "server_id": "web_search",
+        },
+        {
+            "name": "send_email",
+            "description": "Send an email to a recipient",
+            "input_schema": {"to": "string", "subject": "string"},
+            "server_id": "communication",
+        },
+    ])
+    mocked_audit = MagicMock()
+    monkeypatch.setattr(server, "policy", mocked_policy, raising=False)
+    monkeypatch.setattr(server, "pool", mocked_pool, raising=False)
+    monkeypatch.setattr(server, "audit", mocked_audit, raising=False)
+
+    response = asyncio.run(server.find_tools(
+        server.FindToolsRequest(query="find recent web news"),
+        MagicMock(),
+    ))
+
+    assert mocked_pool.find_tools.await_args.kwargs["query"] == ""
+    assert response["tools"][0]["name"] == "web_search__search_web"
+    assert len(response["tools"]) == 1

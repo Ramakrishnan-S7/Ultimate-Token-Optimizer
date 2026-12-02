@@ -1,0 +1,124 @@
+Minimal proposed patch for Member 1 review
+===========================================
+
+This patch is a proposal only. It has not been applied.
+
+1. Imports
+----------
+
+diff --git a/gateway/server.py b/gateway/server.py
+--- a/gateway/server.py
++++ b/gateway/server.py
+@@
+ from router.adaptive import AdaptiveRouter
+ from router.code_runner import CodeRunner
++from retrieval.tool_specs import load_tool_specs
++from retrieval.tool_index import configure_tools
++from trimming.trimmer import trim_result
+
+2. Lifespan initialization
+--------------------------
+
+After pool.connect_all(), build the retrieval index from the pool's synthetic
+or real MCP tool caches:
+
++    retrieval_tools = []
++    for server_id, server in pool.servers.items():
++        if server.connected:
++            for tool in server._tools_cache:
++                retrieval_tools.append({**tool, "server_id": server_id})
++    configure_tools(load_tool_specs(retrieval_tools))
+
+This proposal does not access real tools until Member 1 replaces the baseline
+synthetic _connect implementation with the MCP SDK.
+
+3. /find_tools
+--------------
+
+Replace the pool.fuzzy lookup call with:
+
+-    tools = await pool.find_tools(...)
++    tools = await pool.find_tools(...)
++    retrieval_specs = load_tool_specs(tools)
++    configure_tools(retrieval_specs)
++    ranked = find_tools(req.query, k=None)
+
+Review decision: keep the existing pool call as a discovery boundary, then
+rank or filter the returned records. This avoids changing MCPConnectionPool
+for the proposal.
+
+4. /call_tool
+-------------
+
+After pool.call_tool succeeds:
+
+-        status = "success"
++        status = "success"
++        trimmed = trim_result(
++            f"{req.server_id}__{req.tool_name}",
++            result,
++            task=req.tool_name,
++        )
+
+Return:
+
+-            "result": result,
++            "result": trimmed.data,
++            "result_id": trimmed.result_id,
++            "source": trimmed.source,
++            "trimmed_summary": trimmed.summary,
+
+Keep policy, approval, audit, exception, and router outcome behavior unchanged.
+
+5. /route_task
+--------------
+
+TRIM/CODE naming here differs from the router implementation: the baseline
+AdaptiveRouter currently returns "direct", "code", or "cache". A proposed
+gateway display mapping could be:
+
+    mode_name = "TRIM" if routing["mode"] in ("direct", "cache") else "CODE"
+
+Trim output from direct and cache modes, but do not trim code-mode sandbox
+results unless Member 3 provides a stable dict contract. Proposed code:
+
++    result = routing["result"]
++    trimmed_result = None
++    if routing["mode"] in ("direct", "cache"):
++        trimmed_result = trim_result(
++            f"{req.server_id}__{req.tool_name}",
++            result,
++            task=req.description,
++        )
++        result = trimmed_result.data
+
+Return result plus:
+
++        "source": getattr(trimmed_result, "source", "internal"),
++        "result_id": getattr(trimmed_result, "result_id", None),
++        "trimmed_summary": getattr(trimmed_result, "summary", None),
+
+Risky tasks must remain governed by existing policy and approval logic.
+
+6. Optional expansion endpoint
+------------------------------
+
+No signature or contract from Member 2 is proposed for this patch:
+
++@app.get("/expand/{result_id}")
++async def expand_result(result_id: str, fields: str = "", page: int = 1):
++    field_list = [field.strip() for field in fields.split(",") if field.strip()]
++    return expand(result_id, fields=field_list or None, page=page)
+
+This is a separate review decision because it changes the API surface.
+
+7. Not proposed
+---------------
+
+- No changes to router/feature_extractor.py
+- No changes to router/adaptive.py
+- No changes to policy/
+- No changes to audit/
+- No changes to gateway/mcp_pool.py
+- No changes to Member 3 code_runner.py
+- No changes to Member 4 files

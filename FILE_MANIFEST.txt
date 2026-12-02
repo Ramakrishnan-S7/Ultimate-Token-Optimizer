@@ -13,8 +13,9 @@ ENTRY POINT & CONFIGURATION
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 gateway/server.py
-  FastAPI application. Exposes four HTTP endpoints:
+  FastAPI application. Exposes tool discovery, execution, routing, and health endpoints:
     POST /find_tools    – fan-out tool discovery across all MCP servers
+    POST /execute_request – deterministic retrieve/select/validate/execute path
     POST /call_tool     – direct, single-shot MCP tool invocation
     POST /run_code      – sandboxed Python execution (code-mode)
     POST /route_task    – let the AdaptiveRouter choose mode automatically
@@ -22,6 +23,8 @@ gateway/server.py
     GET  /audit/recent  – last N audit entries
   Wires together: MCPConnectionPool, PolicyEngine, AdaptiveRouter,
   ApprovalHook, AuditLogger on startup / teardown.
+  /execute_request returns direct execution, clarification, or agent fallback;
+  routine direct calls are still policy/approval/audit checked and trimmed.
 
 gateway/servers.yaml
   Declarative list of MCP servers the gateway connects to.
@@ -45,7 +48,7 @@ gateway/approval.py
 
 requirements.txt
   Python dependency list (fastapi, uvicorn, pyyaml, httpx, numpy,
-  scikit-learn, openai, pytest).
+  scikit-learn, openai, python-dotenv, pytest).
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -144,13 +147,53 @@ DEMO AGENT
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 agents/demo_agent.py
-  OpenAI Agents SDK demo that uses the gateway as its tool backend.
+  Deterministic-first demo agent that uses the gateway as its tool backend.
   Flow:
-    1. POST /find_tools  → build OpenAI function-call tool list
-    2. Stream completions; on tool_call event → POST /route_task
-    3. Feed tool result back; loop until no more tool calls
-  Run: OPENAI_API_KEY=sk-... python agents/demo_agent.py "your query"
-  Env vars: GATEWAY_URL (default http://localhost:8000), OPENAI_API_KEY.
+    1. POST /execute_request → gateway handles clear routine requests directly
+    2. Return clarifications without executing when required arguments are missing
+    3. Only on AGENT_FALLBACK, use GPT-4o-mini with ranked candidates
+    4. Route fallback tool calls through POST /route_task
+  Env vars: GATEWAY_URL (default http://localhost:8000), OPENAI_MODEL
+  (default gpt-4o-mini); OPENAI_API_KEY is needed only for model fallback.
+  caller_id is not authenticated identity.
+  Loads repository-root .env via python-dotenv. Never commit the real .env;
+  .env.example is a placeholder template and .env is Git-ignored.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+DETERMINISTIC TOOL RETRIEVAL (MODE 1)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+retrieval/models.py
+  ToolSpec metadata, JSON-Schema-aware searchable text, tags, and rank score.
+
+retrieval/tool_specs.py
+  Converts MCP tool records into typed retrieval specifications.
+
+retrieval/tool_index.py
+  BM25 and optional hybrid/cascade retrieval. Hybrid uses local embeddings by
+  default; cascade applies a local cross-encoder to close top candidates.
+
+retrieval/reranker.py
+  Optional cross-encoder implementation for cascade ranking.
+
+retrieval/argument_processor.py
+  Extracts explicit request values and supplied arguments against tool schemas;
+  validates types, enums, formats, and required fields without inventing values.
+
+retrieval/decision.py
+  Conservative intent/tag matching and score/margin checks. Returns direct
+  selection only for a clear supported request; otherwise falls back.
+
+retrieval/selection.yaml
+  Configures retrieval top-K and deterministic minimum-score/margin thresholds.
+
+retrieval/evaluation_cases.json
+  Small labeled synthetic fixture for retrieval, decision, and argument checks.
+
+retrieval/evaluate_mode1.py
+  Reports retrieval, decision, argument, coverage, hosted-call estimate, and
+  latency metrics; can sweep score/margin thresholds.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -165,6 +208,16 @@ tests/test_gateway.py
     TestTradeoffModel     – crossover unknowns, observation-driven winners
     TestApprovalHook      – async approve/deny/unknown-task scenarios
   Run: pytest tests/ -v
+
+tests/test_argument_processor.py
+  Focused schema extraction, validation, defaults, and missing-argument tests.
+
+tests/test_tool_decision.py
+  Direct/fallback decision, intent, relevance, margin, and policy-filter tests.
+
+tests/test_mode1_gateway.py
+  Gateway direct execution, trimming, clarification, ambiguity, policy,
+  approval, timeout, and deterministic demo-agent path tests.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

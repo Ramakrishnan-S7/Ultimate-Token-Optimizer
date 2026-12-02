@@ -23,7 +23,7 @@ This project introduces **four contributions**:
 ```
 mcp_gateway/
 ├── gateway/
-│   ├── server.py          FastAPI app — four endpoints
+│   ├── server.py          FastAPI app — tool discovery and execution endpoints
 │   ├── mcp_pool.py        Async MCP server connection pool
 │   ├── approval.py        Human-in-the-loop approval hook
 │   ├── servers.yaml       MCP server declarations
@@ -42,7 +42,13 @@ mcp_gateway/
 │   ├── logger.py          Append-only JSONL audit log
 │   └── __init__.py
 ├── agents/
-│   ├── demo_agent.py      OpenAI Agents SDK demo
+│   ├── demo_agent.py      Deterministic-first demo agent with model fallback
+├── retrieval/
+│   ├── tool_index.py      BM25, hybrid, and cascade tool retrieval
+│   ├── decision.py        Conservative intent and confidence selection
+│   ├── argument_processor.py  Schema-guided extraction and validation
+│   ├── selection.yaml     Top-K and deterministic selection thresholds
+│   ├── evaluate_mode1.py  Synthetic retrieval/selection evaluation
 │   └── __init__.py
 ├── tests/
 │   ├── test_gateway.py    Pytest suite (5 test classes)
@@ -65,7 +71,30 @@ pip install -r requirements.txt
 ```
 
 > **scikit-learn** is optional. Without it the router uses heuristics only.  
-> **openai** is only required to run the demo agent.
+> **openai** is only required for agent fallback. The `python-dotenv` dependency
+> loads environment values from the repository-root `.env` file.
+
+### Configure the OpenAI API key safely
+
+The demo calls the configured OpenAI model only after `/execute_request`
+returns `AGENT_FALLBACK`. Routine gateway-handled requests and clarifications
+do not require the API key. Create a local `.env` from the committed template:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Edit `.env` and replace `your-openai-api-key` with your own API key. Keep the
+key private: `.env` is ignored by Git, while `.env.example` contains only
+placeholders and is safe to commit. Do not paste the real key into source
+files, screenshots, chat, or commits. If the key has ever been committed or
+shared, revoke it and create a replacement. `OPENAI_MODEL` defaults to
+`gpt-4o-mini` and can be changed in `.env`; `GATEWAY_URL` defaults to
+`http://localhost:8000`.
+
+The API key is read by `agents/demo_agent.py` and sent to OpenAI by the SDK;
+it is not sent to the gateway. If a fallback occurs without a key, the demo
+stops with a clear setup error.
 
 ---
 
@@ -76,12 +105,12 @@ cd mcp_gateway
 uvicorn gateway.server:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Expected startup output:
+Expected startup output (synthetic tools are mapped only to their relevant server):
 ```
-[pool] connected → web_search (5 tools)
-[pool] connected → filesystem (5 tools)
-[pool] connected → database (5 tools)
-[pool] connected → communication (5 tools)
+[pool] connected -> web_search (1 tools)
+[pool] connected -> filesystem (2 tools)
+[pool] connected -> database (1 tools)
+[pool] connected -> communication (1 tools)
 INFO:     Uvicorn running on http://0.0.0.0:8000
 ```
 
@@ -106,6 +135,71 @@ Request body:
   "server_ids": []            // empty = all servers
 }
 ```
+
+`/find_tools` is used for discovery and fallback candidates. Retrieval can be
+configured with these environment variables:
+
+- `TOOL_RETRIEVAL_MODE=bm25` (default): keyword ranking only.
+- `TOOL_RETRIEVAL_MODE=hybrid`: BM25 plus local semantic embeddings.
+- `TOOL_RETRIEVAL_MODE=cascade`: hybrid retrieval plus a local cross-encoder
+  that reranks the top candidates only when the leading hybrid scores are
+  within 0.12 of each other.
+- `TOOL_EMBEDDING_PROVIDER=local` selects the local embedding provider.
+- `TOOL_CROSS_ENCODER_MODEL` optionally selects the cross-encoder model; the
+  default is `cross-encoder/ms-marco-MiniLM-L-6-v2`.
+
+The local models may download their weights the first time they are used.
+With the default local embedding provider, request text is scored locally and
+no hosted LLM is used for tool ranking. Setting
+`TOOL_EMBEDDING_PROVIDER=openai` sends text to the OpenAI embeddings API and may
+incur API charges.
+
+---
+
+### POST /execute_request
+Run the deterministic Mode 1 path in the gateway: retrieve candidates, choose
+only a clear supported intent, extract and validate schema arguments, then
+execute through policy, approval, audit, and result trimming. It does not use a
+hosted model to choose or call a routine tool.
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8000/execute_request `
+  -ContentType "application/json" `
+  -Body '{"request":"Search the web for the latest AI developments","caller_id":"demo_agent","risk_level":"low"}'
+```
+
+The response decision is one of:
+
+- `DIRECT_EXECUTION`: one permitted tool was selected, arguments validated,
+  and the gateway executed and trimmed its result.
+- `CLARIFICATION`: required values are missing or invalid; no tool is called.
+- `AGENT_FALLBACK`: the request is unsupported or ambiguous; ranked candidates
+  are returned for the existing agent to handle.
+
+Top-K and conservative decision thresholds are in
+`retrieval/selection.yaml`. Scores are ranking signals, not probabilities.
+`MCP_TOOL_TIMEOUT_SECONDS` configures the direct MCP call timeout (default 30).
+
+Run the small synthetic evaluation with:
+
+```powershell
+python -m retrieval.evaluate_mode1 --modes bm25 --tune-thresholds
+```
+
+One local 11-case comparison produced:
+
+| Mode | Top-1 / Recall@5 | Decision accuracy | Argument exact match | Direct / fallback / clarify | Mean retrieval latency |
+|---|---:|---:|---:|---:|---:|
+| BM25 | 1.00 / 1.00 | 1.00 | 1.00 | 7 / 3 / 1 | 0.06 ms |
+| Hybrid | 1.00 / 1.00 | 0.91 | 0.86 | 6 / 4 / 1 | 53.51 ms |
+| Cascade | 1.00 / 1.00 | 0.91 | 0.86 | 6 / 4 / 1 | 1,285.68 ms |
+
+These are synthetic-fixture results, not a production benchmark. In this run,
+the cascade included a 13.6-second rerank case and neither semantic mode
+improved on BM25. The threshold sweep favored 0.3 minimum score / 0.0 margin
+for direct coverage, but the fixture lacks enough competing tools to calibrate
+ambiguity thresholds. The runtime's stricter 0.6 / 0.15 values are therefore
+conservative configuration, not a validated optimum.
 
 ---
 
@@ -174,11 +268,16 @@ Response includes routing decision:
 {
   "request_id":       "...",
   "result":           { ... },
-  "mode":             "code",
+  "mode":             "trim",
+  "execution_mode":   "direct",
   "routing_features": [2.0, 0.4, 1.0, 0.0, 0.8, 0.9, 0.85, 0.05],
   "latency_ms":       87.4
 }
 ```
+
+`mode` is `trim` for a direct or cached tool result processed by the token
+trimmer, and `code` when the sandbox runs the task. `execution_mode` reports
+whether the trim result came from a direct call or the cache.
 
 The `routing_features` array maps to:
 ```
@@ -223,21 +322,24 @@ tests/test_gateway.py::TestApprovalHook::test_approve_resolves          PASSED
 ## Running the Demo Agent
 
 ```bash
-export OPENAI_API_KEY=sk-...
-export GATEWAY_URL=http://localhost:8000
+$env:GATEWAY_URL = "http://localhost:8000"
 
 # In a separate terminal, start the gateway first
-uvicorn gateway.server:app --port 8000
+python -m uvicorn gateway.server:app --port 8000
 
 # Then run the agent
 python agents/demo_agent.py "Search the web for recent MCP papers and summarise"
 ```
 
-The agent:
-1. Discovers tools from `/find_tools`
-2. Uses OpenAI GPT-4o-mini with those tools
-3. Routes every tool call through `/route_task`
-4. Streams back the final answer
+The agent first submits the natural-language request to `/execute_request`.
+Routine supported calls are handled without an LLM. Missing arguments produce
+a clarification, and ambiguous or unsupported requests use GPT-4o-mini only
+when the gateway returns `AGENT_FALLBACK`. Set `OPENAI_API_KEY` only when
+fallback is needed. The fallback's tool calls continue through `/route_task`.
+
+The repository's `caller_id` is an identifier used by policy, not
+authentication. Add authenticated identity at the gateway boundary before
+exposing it to untrusted clients.
 
 ---
 
@@ -263,18 +365,18 @@ The agent:
               │                            │
               │   a) risk_level == "high"? │──YES──► "direct"  (safety override)
               │                            │
-              │   b) model trained?        │──YES──► predict_proba > 0.55 → "code"
+              │   b) simple task?          │──YES──► "direct" then trim
+              │      (no chain, ≤3 calls)  │
               │                            │
-              │   c) heuristic fallback    │
-              │      chaining? → "code"    │
-              │      large result? → "code"│
-              │      many calls? → "code"  │
-              │      else → "direct"       │
+              │   c) complex task          │──► trained model, if available
+              │      otherwise heuristic   │
+              │      chaining or >3 calls  │──► "code"
+              │      otherwise             │──► "direct" then trim
               └─────────────┬──────────────┘
                             │
               ┌─────────────▼──────────────┐
               │   4. Execute               │
-              │   "direct" → MCPPool       │
+              │   "direct" → MCPPool + trim│
               │   "code"   → CodeRunner    │
               └─────────────┬──────────────┘
                             │

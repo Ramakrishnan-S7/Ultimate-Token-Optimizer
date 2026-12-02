@@ -4,6 +4,7 @@ uvicorn[standard]>=0.29.0
 pydantic>=2.7.0
 pyyaml>=6.0.1
 httpx>=0.27.0
+python-dotenv>=1.0.1
 
 # Router ML (optional – falls back to heuristic without it)
 numpy>=1.26.0
@@ -11,6 +12,12 @@ scikit-learn>=1.4.0
 
 # Agent demo
 openai>=1.30.0
+
+# Optional local tool embeddings (BM25 remains available when absent)
+sentence-transformers>=2.7.0
+
+# Optional accurate token counting (character approximation fallback)
+tiktoken>=0.7.0
 
 # Testing
 pytest>=8.2.0

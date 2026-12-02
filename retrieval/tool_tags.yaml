@@ -1,0 +1,10 @@
+# Exact names, tool-name patterns, and namespaced patterns may be used here.
+# These values override the loader's inferred metadata.
+tools:
+  web_search__search_web:
+    returns: many
+    effect: read
+    source: external
+  communication__send_email:
+    effect: write
+    source: external

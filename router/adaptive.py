@@ -2,7 +2,7 @@
 router/adaptive.py
 ------------------
 AdaptiveRouter — predicts whether a task should be executed via:
-  • "direct"  – direct MCP tool call (low latency, tight control, full audit)
+  • "direct"  – direct MCP tool call, followed by gateway result trimming
   • "code"    – code-mode sandbox (flexible chaining, handles large/complex results)
 
 Decision is made by a LogisticRegression model trained on task features.
@@ -99,9 +99,10 @@ class AdaptiveRouter:
         # 1. Check cache
         cache_key = _cache_key(server_id, tool_name, arguments)
         cached = self._cache.get(cache_key)
-        if cached and cached["expires"] > time.time():
+        if risk_level == "low" and cached and cached["expires"] > time.time():
             return {
-                "mode": "cache",
+                "mode": "trim",
+                "execution_mode": "cache",
                 "result": cached["result"],
                 "features": cached["features"],
                 "requires_approval": False,
@@ -120,16 +121,14 @@ class AdaptiveRouter:
         self._pending_features[task_id] = features
 
         # 3. Decide
-        mode = self._decide(features, risk_level)
+        execution_mode = self._decide(features, risk_level)
 
-        requires_approval = (
-            risk_level == "high" and mode == "code"
-        ) or risk_level == "high"
+        requires_approval = risk_level == "high"
 
         # 4. Execute
         t0 = time.monotonic()
         try:
-            if mode == "direct":
+            if execution_mode == "direct":
                 result = await self.pool.call_tool(server_id, tool_name, arguments)
             else:
                 code = _build_tool_code(server_id, tool_name, arguments)
@@ -139,15 +138,20 @@ class AdaptiveRouter:
                     "arguments": arguments,
                 })
         except Exception as exc:
-            self.record_outcome(task_id, mode, success=False,
+            self.record_outcome(task_id, execution_mode, success=False,
                                 latency_ms=(time.monotonic() - t0) * 1000)
             raise
 
         latency_ms = (time.monotonic() - t0) * 1000
-        self.record_outcome(task_id, mode, success=True, latency_ms=latency_ms)
+        self.record_outcome(
+            task_id,
+            execution_mode,
+            success=True,
+            latency_ms=latency_ms,
+        )
 
         # 5. Cache safe/idempotent results
-        if risk_level == "low" and mode == "direct":
+        if risk_level == "low" and execution_mode == "direct":
             self._cache[cache_key] = {
                 "result": result,
                 "features": features,
@@ -155,7 +159,8 @@ class AdaptiveRouter:
             }
 
         return {
-            "mode": mode,
+            "mode": "trim" if execution_mode == "direct" else "code",
+            "execution_mode": execution_mode,
             "result": result,
             "features": features,
             "requires_approval": requires_approval,
@@ -187,11 +192,15 @@ class AdaptiveRouter:
 
         Priority order:
           1. Safety: high-risk → direct (preserve audit trail)
-          2. ML model (once trained)
-          3. Heuristic fallback
+          2. Simple single-step task → direct, then trim the result
+          3. ML model for complex tasks (once trained)
+          4. Heuristic fallback for complex tasks
         """
         # Safety-aware override
         if risk_level == "high":
+            return "direct"
+
+        if features[2] <= 0.5 and features[0] <= 3:
             return "direct"
 
         # ML model
@@ -214,8 +223,6 @@ class AdaptiveRouter:
         f[3] = risk_score
         """
         if f[2] > 0.5:            # chaining needed → code handles it better
-            return "code"
-        if f[1] > 0.7:            # large result → code can compress/filter
             return "code"
         if f[0] > 3:              # many tool calls → code batches them
             return "code"
