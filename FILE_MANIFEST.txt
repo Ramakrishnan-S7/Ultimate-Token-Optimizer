@@ -17,7 +17,8 @@ gateway/server.py
     POST /find_tools    – fan-out tool discovery across all MCP servers
     POST /execute_request – deterministic retrieve/select/validate/execute path
     POST /call_tool     – direct, single-shot MCP tool invocation
-    POST /run_code      – sandboxed Python execution (code-mode)
+    POST /run_code      – Code Mode: agent-written TypeScript in a Deno sandbox
+    POST /code_stubs    – TypeScript declarations of tools for Code Mode
     POST /route_task    – let the AdaptiveRouter choose mode automatically
     GET  /health        – liveness probe
     GET  /audit/recent  – last N audit entries
@@ -81,13 +82,23 @@ router/feature_extractor.py
     [7] direct_latency_norm   – direct avg latency normalised to [0,1]
 
 router/code_runner.py
-  CodeRunner.  Sandboxed synchronous Python executor.
-  Safety layers:
-    • Restricted __builtins__ (no open/exec/os/sys/socket/subprocess)
-    • asyncio.wait_for() hard timeout (default 10 s)
-    • stdout captured and truncated to MAX_OUTPUT_BYTES (64 KB)
-    • Result returned via local_ns["result"] variable convention
-  For production: replace exec() with gVisor / Firecracker / Wasm sandbox.
+  Compatibility alias: CodeRunner = codemode.DenoCodeRunner.
+
+codemode/runner.py
+  DenoCodeRunner.run_code(script, limits, bridge=...) -> CodeResult.
+  Runs the agent's script in `deno run` with no permissions and --no-prompt.
+  Limits: wall-clock timeout (process killed), V8 heap cap, tool-call cap,
+  output cap. Rejects the `import` keyword (Deno permissions don't cover local
+  dynamic imports). CodeResult.code_failed is the router's fallback signal.
+
+codemode/harness.ts
+  Deno side. Exposes `tools` (tools.call / tools.<server>.<tool>), captures
+  console output, removes eval/Function/Worker/fetch/Deno, and talks to Python
+  over stdin/stdout as JSON lines.
+
+codemode/stubs.py
+  generate_stubs(tools) – JSON Schema params → TypeScript declarations that the
+  model reads before writing a script.
 
 router/tradeoff_model.py
   TradeoffModel.  Empirical cost–latency–accuracy crossover model.
@@ -239,7 +250,7 @@ Request flow for POST /route_task:
       ├─ router/adaptive.py  ← Feature extraction → ML/heuristic decide → execute
       │      ├─ router/feature_extractor.py   (8-dim feature vector)
       │      ├─ router/tradeoff_model.py      (cost/latency/accuracy study)
-      │      └─ router/code_runner.py         (sandboxed Python exec)
+      │      └─ codemode/runner.py            (Deno sandbox, tools bridged to gateway)
       │
       ├─ gateway/mcp_pool.py ← Connection pool to MCP servers
       │      └─ gateway/servers.yaml

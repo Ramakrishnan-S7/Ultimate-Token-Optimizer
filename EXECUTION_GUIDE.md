@@ -31,8 +31,13 @@ mcp_gateway/
 ├── router/
 │   ├── adaptive.py        AdaptiveRouter — the main routing engine
 │   ├── feature_extractor.py  8-dim feature vector builder
-│   ├── code_runner.py     Sandboxed Python executor
+│   ├── code_runner.py     Compatibility alias for codemode.DenoCodeRunner
 │   ├── tradeoff_model.py  Cost/latency/accuracy empirical model
+│   └── __init__.py
+├── codemode/
+│   ├── harness.ts         Deno-side sandbox: tools bridge, captured console, lockdown
+│   ├── runner.py          DenoCodeRunner: starts Deno, enforces limits, bridges tool calls
+│   ├── stubs.py           generate_stubs(): tool JSON Schemas → TypeScript declarations
 │   └── __init__.py
 ├── policy/
 │   ├── engine.py          YAML-driven policy rule evaluator
@@ -64,6 +69,10 @@ mcp_gateway/
 
 - Python 3.11+
 - pip
+- [Deno](https://deno.com) 2.x for Code Mode (`winget install DenoLand.Deno`,
+  `brew install deno`, or `curl -fsSL https://deno.land/install.sh | sh`).
+  Without Deno, `/run_code` returns `error_type: "sandbox_unavailable"` and the
+  router falls back to direct calls. Set `DENO_PATH` if `deno` is not on PATH.
 
 ```bash
 cd mcp_gateway
@@ -231,19 +240,44 @@ Response:
 ---
 
 ### POST /run_code
-Execute sandboxed Python. Use for multi-step logic or large result transforms.
+Code Mode. The agent writes the **body of an async TypeScript/JavaScript
+function**. It runs in a Deno sandbox with no permissions (no files, network,
+env vars, subprocesses, imports or eval). The script reaches tools only through
+`tools.<server>.<tool>(args)` or `tools.call("server__tool", args)`; each call
+goes through the gateway policy (caller `sandbox:<task_id>`) and the audit log.
+Raw tool results stay in the sandbox: only `console.log` output (`stdout`) and
+the `return` value (`result`) come back.
 
 ```bash
 curl -s -X POST http://localhost:8000/run_code \
   -H "Content-Type: application/json" \
   -d '{
-    "code":       "result = sum(range(100))",
+    "code": "const hits = []; for (const q of [\"mcp\", \"deno\"]) { const r = await tools.web_search.search_web({query: q}); hits.push(r.output); } console.log(`${hits.length} searches`); return hits;",
     "caller_id":  "alice",
-    "risk_level": "low"
+    "risk_level": "low",
+    "limits": {"timeout_s": 10, "memory_mb": 128, "max_tool_calls": 50}
   }' | python -m json.tool
 ```
 
-> **Note:** `anonymous` callers are blocked from `/run_code` by policy.
+Response fields: `ok`, `stdout`, `result`, `error`, `error_type`
+(`timeout | memory | syntax | runtime | limit | tool_denied | blocked |
+sandbox_unavailable`), `tool_calls`, `latency_ms`, plus the fallback signal
+`code_failed` and `fallback: "trim"` when the script failed. Script failures
+return HTTP 200 so the agent can read the error and retry or fall back.
+
+> **Note:** `anonymous` callers are blocked from `/run_code` by policy, and
+> tools tagged `effect: write` are blocked inside Code Mode (`sandbox_read_only`
+> rule). Make writes with `/call_tool`, where each call is visible and checkable.
+
+### POST /code_stubs
+TypeScript declarations of the tools, for the model to read before writing a
+Code Mode script. Takes the same body as `/find_tools`; with a `query`, only
+the top-ranked tools are included.
+
+```bash
+curl -s -X POST http://localhost:8000/code_stubs \
+  -H "Content-Type: application/json" -d '{"query": "query the database"}'
+```
 
 ---
 
@@ -409,20 +443,13 @@ async def _connect(self, srv: MCPServer):
             srv.connected = True
 ```
 
-### Replace code sandbox
-Swap `CodeRunner._run_sync()` with a gVisor/Firecracker call:
-
-```python
-# Example: call a local Firecracker VM API
-async def execute(self, code, context=None):
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            "http://firecracker-vm:8080/exec",
-            json={"code": code, "context": context},
-            timeout=self.TIMEOUT,
-        )
-        return resp.json()
-```
+### Harden the code sandbox
+Code Mode already runs in Deno with no permissions. Two things Deno permissions
+do not cover are handled in `codemode/`: dynamic `import()` of local files or
+`data:` URLs (the `import` keyword is rejected) and runtime code generation
+(`eval`, `Function` and `Worker` are removed). For production, also run the
+Deno process inside a container or gVisor with a read-only filesystem, so a
+Deno bug is not a host compromise.
 
 ### Wire approval to Slack
 In `gateway/approval.py`, add a Slack notification in `request()`:

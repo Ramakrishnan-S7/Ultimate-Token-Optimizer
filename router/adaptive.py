@@ -127,28 +127,49 @@ class AdaptiveRouter:
 
         # 4. Execute
         t0 = time.monotonic()
-        try:
-            if execution_mode == "direct":
-                result = await self.pool.call_tool(server_id, tool_name, arguments)
-            else:
-                code = _build_tool_code(server_id, tool_name, arguments)
-                result = await self.runner.execute(code, context={
-                    "server_id": server_id,
-                    "tool_name": tool_name,
-                    "arguments": arguments,
-                })
-        except Exception as exc:
-            self.record_outcome(task_id, execution_mode, success=False,
-                                latency_ms=(time.monotonic() - t0) * 1000)
-            raise
+        fallback_from = None
+        code_error = None
+        if execution_mode == "code":
+            code = _build_tool_code(server_id, tool_name, arguments)
+            try:
+                outcome = await self.runner.execute(
+                    code,
+                    context={
+                        "server_id": server_id,
+                        "tool_name": tool_name,
+                        "arguments": arguments,
+                    },
+                    task_id=task_id,
+                    risk_level=risk_level,
+                )
+            except Exception as exc:  # noqa: BLE001
+                outcome = {"ok": False, "error": str(exc), "code_failed": True}
 
-        latency_ms = (time.monotonic() - t0) * 1000
-        self.record_outcome(
-            task_id,
-            execution_mode,
-            success=True,
-            latency_ms=latency_ms,
-        )
+            code_failed = bool(outcome.get("code_failed", bool(outcome.get("error"))))
+            code_latency = (time.monotonic() - t0) * 1000
+            if code_failed:
+                # Fallback signal: code failed or timed out → run step by step
+                # on the direct (TRIM) path instead.
+                self._stats["code"].record(False, code_latency)
+                fallback_from = "code"
+                code_error = outcome.get("error")
+                execution_mode = "direct"
+                t0 = time.monotonic()
+            else:
+                result = outcome.get("result")
+                self.record_outcome(task_id, "code", success=True,
+                                    latency_ms=code_latency)
+
+        if execution_mode == "direct":
+            try:
+                result = await self.pool.call_tool(server_id, tool_name, arguments)
+            except Exception:
+                self.record_outcome(task_id, "direct", success=False,
+                                    latency_ms=(time.monotonic() - t0) * 1000)
+                raise
+            latency_ms = (time.monotonic() - t0) * 1000
+            self.record_outcome(task_id, "direct", success=True,
+                                latency_ms=latency_ms)
 
         # 5. Cache safe/idempotent results
         if risk_level == "low" and execution_mode == "direct":
@@ -164,6 +185,8 @@ class AdaptiveRouter:
             "result": result,
             "features": features,
             "requires_approval": requires_approval,
+            "fallback_from": fallback_from,
+            "code_error": code_error,
         }
 
     def record_outcome(
@@ -254,14 +277,6 @@ def _cache_key(server_id: str, tool_name: str, arguments: dict) -> str:
 
 
 def _build_tool_code(server_id: str, tool_name: str, arguments: dict) -> str:
-    """Generate Python snippet that calls a tool via the gateway HTTP API."""
-    return f"""\
-import httpx, json
-resp = httpx.post(
-    "http://localhost:8000/call_tool",
-    json={{"server_id": {server_id!r}, "tool_name": {tool_name!r},
-           "arguments": {json.dumps(arguments)}}},
-    timeout=30,
-)
-result = resp.json()
-"""
+    """Generate a Code Mode (TypeScript) script that calls one tool via the bridge."""
+    name = json.dumps(f"{server_id}__{tool_name}")
+    return f"return await tools.call({name}, {json.dumps(arguments)});"
