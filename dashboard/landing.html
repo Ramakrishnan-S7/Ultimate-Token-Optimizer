@@ -1,0 +1,59 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ultimate Token Optimizer</title>
+<style>
+:root{color-scheme:dark;--bg:#090d16;--panel:#111827;--line:#253247;--text:#edf2fa;--muted:#91a0b5;--blue:#70a5ff;--green:#42d6a0;--purple:#b69aff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1b2b49 0,transparent 55%),var(--bg);color:var(--text);font-family:Inter,Segoe UI,Arial,sans-serif}
+header{height:74px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 5%;background:#0c1220}
+.brand{font-weight:750;display:flex;align-items:center;gap:12px}
+.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#4389ff,#9c70ff);display:grid;place-items:center;font-size:21px}
+.status{font-size:12px;color:var(--green);border:1px solid #245b4b;padding:8px 12px;border-radius:22px}
+main{max-width:1120px;margin:auto;padding:76px 24px 55px}
+.eyebrow{font-size:11px;letter-spacing:2px;color:var(--blue);font-weight:750}
+h1{font-size:clamp(34px,6vw,58px);letter-spacing:-2px;line-height:1.04;margin:14px 0}
+.intro{font-size:16px;line-height:1.7;color:var(--muted);max-width:680px}
+.metrics{display:flex;flex-wrap:wrap;gap:12px;margin:30px 0 44px}
+.metric{background:#111c2d;border:1px solid var(--line);padding:13px 17px;border-radius:10px;min-width:145px}
+.metric strong{display:block;font-size:22px}
+.metric span{font-size:11px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.link{display:flex;gap:16px;align-items:flex-start;text-decoration:none;color:inherit;background:linear-gradient(145deg,#141f31,#101725);border:1px solid var(--line);border-radius:15px;padding:23px;transition:.18s}
+.link:hover{transform:translateY(-3px);border-color:#648ed0;background:#17243a}
+.ico{width:44px;height:44px;flex:0 0 44px;border-radius:12px;background:#1b3150;display:grid;place-items:center;font-size:21px}
+.link h2{font-size:17px;margin:1px 0 7px}
+.link p{margin:0;color:var(--muted);font-size:13px;line-height:1.55}
+.arrow{margin-left:auto;color:var(--blue);font-size:20px}
+.note{margin-top:28px;color:var(--muted);font-size:12px;line-height:1.6}
+footer{border-top:1px solid var(--line);padding:23px;text-align:center;color:#718198;font-size:11px}
+@media(max-width:620px){main{padding-top:52px}.grid{grid-template-columns:1fr}.link{padding:19px}.metric{flex:1;min-width:calc(50% - 8px)}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><div class="logo">ϟ</div>Ultimate Token Optimizer</div>
+<div class="status">● SYSTEM ONLINE</div>
+</header>
+<main>
+<div class="eyebrow">MCP INTELLIGENCE · ADAPTIVE EXECUTION</div>
+<h1>Optimize tool calls.<br>Keep the context lean.</h1>
+<p class="intro">An adaptive MCP gateway that discovers tools, selects execution strategies and reduces returned context. Explore the live benchmark, inspect the API, or browse the implementation.</p>
+<div class="metrics">
+<div class="metric"><strong style="color:var(--green)">45.69%</strong><span>Measured token reduction</span></div>
+<div class="metric"><strong style="color:var(--blue)">100%</strong><span>Benchmark correctness</span></div>
+<div class="metric"><strong style="color:var(--purple)">24/24</strong><span>Optimizer tasks passed</span></div>
+</div>
+<div class="grid">
+<a class="link" href="/dashboard"><div class="ico">▥</div><div><h2>Benchmark Dashboard</h2><p>Explore benchmark runs, optimization comparisons, token reduction, latency and task-level results.</p></div><span class="arrow">↗</span></a>
+<a class="link" href="/docs"><div class="ico">⌘</div><div><h2>API Documentation</h2><p>Inspect gateway endpoints for tool discovery, execution, routing and metrics.</p></div><span class="arrow">↗</span></a>
+<a class="link" href="https://github.com/Ramakrishnan-S7/Ultimate-Token-Optimizer" target="_blank" rel="noopener"><div class="ico">⌂</div><div><h2>GitHub Repository</h2><p>View source code, Docker setup, benchmark framework and project documentation.</p></div><span class="arrow">↗</span></a>
+<a class="link" href="/health"><div class="ico">◉</div><div><h2>System Health</h2><p>Check gateway availability and connected MCP servers.</p></div><span class="arrow">↗</span></a>
+</div>
+<p class="note">Benchmark figures are from the committed 96-record run. The free hosting instance may take a short time to wake after inactivity.</p>
+</main>
+<footer>ULTIMATE TOKEN OPTIMIZER · LIVE PROJECT PORTAL</footer>
+</body>
+</html>

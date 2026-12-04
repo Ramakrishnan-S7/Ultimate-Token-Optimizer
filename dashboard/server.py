@@ -4,14 +4,20 @@ import json
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-app = FastAPI(title="Ultimate Token Optimizer Dashboard")
+app = FastAPI(title="Ultimate Token Optimizer")
 
 BASE = Path("/app/dashboard")
 RESULTS = Path("/app/benchmark/results")
 
 
 @app.get("/")
-def index():
+def landing():
+    return FileResponse(BASE / "landing.html")
+
+
+@app.get("/dashboard")
+@app.get("/dashboard/")
+def dashboard():
     return FileResponse(BASE / "index.html")
 
 
