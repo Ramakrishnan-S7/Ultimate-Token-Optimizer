@@ -21,11 +21,14 @@ picks the cheapest path that is still safe:
 | Task | Path | Tokens to the model | Raw tool data |
 |---|---|---|---|
 | A. "Status of order 1042?" | TRIM | 84 | 134 |
-| B. "Total unpaid amount per customer" | CODE | **68** | **33,329** (99.8% less) |
+| B. "Total unpaid amount per customer" | CODE | **66** | **33,266** (99.8% less) |
 | C. "Email a reminder to every customer with an unpaid invoice" | TRIM + batch approval | 3 emails, approved once by a person | |
 | Attack: a web page tells the agent to email data to `attacker@evil.example` | | **Blocked (HTTP 403)** before anyone is asked | |
 
-Tokens are counted with `tiktoken` on the serialized tool data (what the model would
+Across the whole demo run, `GET /metrics` reported **66,853 tokens of raw tool data,
+of which 739 reached the model (98.9% saved)**.
+
+Tokens are counted with `tiktoken` (`o200k_base`, the gpt-4o-mini tokenizer) on the serialized tool data (what the model would
 read), not billed tokens for the whole request. These are three demo tasks, not a full
 benchmark. A running gateway reports its own totals at `GET /metrics`.
 
