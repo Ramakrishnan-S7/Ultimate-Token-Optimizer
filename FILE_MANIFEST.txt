@@ -1,6 +1,6 @@
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║          MCP ADAPTIVE GATEWAY  –  FILE MANIFEST                                ║
-║          Project: Learned / Adaptive Routing Policy for MCP Tool Calls         ║
+║          Project: Token-saving, safety-aware routing for MCP tool calls       ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 Each entry follows the format:
@@ -22,6 +22,7 @@ gateway/server.py
     POST /plan_task     – find tools for a task and choose TRIM vs CODE
     GET  /approvals, POST /approvals/{id}/decision, POST /approvals/batch
     POST /route_task    – let the AdaptiveRouter choose mode automatically
+    GET  /metrics       – token savings (TRIM and CODE), success rates, latency
     GET  /health        – liveness probe
     GET  /audit/recent  – last N audit entries
   Wires together: MCPConnectionPool, PolicyEngine, AdaptiveRouter,
@@ -50,38 +51,25 @@ gateway/approval.py
   Configurable timeout (default 120 s).  In production wire to Slack/email.
 
 requirements.txt
-  Python dependency list (fastapi, uvicorn, pyyaml, httpx, numpy,
-  scikit-learn, openai, python-dotenv, pytest).
+  Python dependency list (fastapi, uvicorn, pyyaml, httpx, tiktoken, mcp,
+  openai, python-dotenv, pytest; sentence-transformers optional).
+
+gateway/metrics.py
+  TokenMetrics.  In-memory counters behind GET /metrics: raw vs returned
+  tokens for trimmed results (TRIM) and for Code Mode runs (CODE).
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-ADAPTIVE ROUTER  (the core research contribution)
+ROUTER AND CODE MODE
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 router/adaptive.py
-  AdaptiveRouter.  Central routing engine. Per-task decision pipeline:
+  AdaptiveRouter.  Runs /route_task on the chosen path:
     1. Cache check  – returns cached result for idempotent direct calls
-    2. FeatureExtractor.extract()  – build 8-dim feature vector
-    3. _decide()  – safety override → ML model → heuristic fallback
-    4. Execute via MCPConnectionPool or CodeRunner
-    5. record_outcome()  – update rolling stats & trigger model retrain
-  Also exposes route() (async, called by /route_task endpoint).
-  RESEARCH NOTE: This is where static-heuristic routers stop.  Here the
-  LogisticRegression model is retrained every 10 successful observations,
-  replacing heuristics once MIN_SAMPLES (20) are collected.
-
-router/feature_extractor.py
-  FeatureExtractor.  Converts a natural-language task description + metadata
-  into the 8-dimensional float vector consumed by the router.
-  Features:
-    [0] estimated_tool_calls  – regex count of coordination words + arg depth
-    [1] result_size_score     – keyword + tool-name heuristic (0=small, 1=big)
-    [2] chaining_needed       – 0/1 flag from "then"/"pipe"/chaining keywords
-    [3] risk_score            – low=0.0 / medium=0.5 / high=1.0
-    [4] cache_hit_prob        – proxy: stable short args → high probability
-    [5] direct_success_rate   – rolling rate from RollingStats
-    [6] code_success_rate     – rolling rate from RollingStats
-    [7] direct_latency_norm   – direct avg latency normalised to [0,1]
+    2. decide_route()  – rule-based TRIM vs CODE (router/choose_route.py)
+    3. Execute via MCPConnectionPool (TRIM) or Code Mode (CODE); if Code Mode
+       fails, retry directly (fallback_from: "code")
+    4. record_outcome()  – rolling success rate and latency per path (/metrics)
 
 router/choose_route.py
   Rule-based choose_route(task, tools, code_failed) -> "TRIM" | "CODE" from
@@ -114,18 +102,6 @@ codemode/harness.ts
 codemode/stubs.py
   generate_stubs(tools) – JSON Schema params → TypeScript declarations that the
   model reads before writing a script.
-
-router/tradeoff_model.py
-  TradeoffModel.  Empirical cost–latency–accuracy crossover model.
-  Buckets observations into (tool_calls_level, result_large, chaining, risk)
-  cells and maintains per-(cell, mode) running stats.
-  Provides:
-    crossover_point(features)         – which mode wins on each axis
-    pareto_mode(features, weights)    – weighted Pareto-optimal mode
-  RESEARCH NOTE: Addresses the gap identified in the literature – published
-  comparisons are one-sided vendor benchmarks.  This module is the foundation
-  for a rigorous crossover-point study.
-
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 POLICY ENGINE
@@ -227,13 +203,15 @@ TESTS
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 tests/test_gateway.py
-  Pytest suite covering all five subsystems:
-    TestPolicyEngine      – deny/allow/glob/approval rules
-    TestFeatureExtractor  – vector length, risk scores, chaining detection
-    TestCodeRunner        – math, stdout capture, timeout, blocked imports
-    TestTradeoffModel     – crossover unknowns, observation-driven winners
-    TestApprovalHook      – async approve/deny/unknown-task scenarios
-  Run: pytest tests/ -v
+  Policy engine, adaptive router (trim/code paths, cache), approvals, MCP pool.
+  Run: pytest -q   (CI: .github/workflows/tests.yml)
+
+tests/test_code_mode.py
+  Deno sandbox isolation and limits, tool bridge, stubs, /run_code, fallback.
+
+tests/test_plan_features.py
+  Demo data, choose_route, taint, policy rules, approvals, gateway flows
+  (injection blocked), /metrics.
 
 tests/test_argument_processor.py
   Focused schema extraction, validation, defaults, and missing-argument tests.
@@ -262,9 +240,8 @@ Request flow for POST /route_task:
       │
       ├─ gateway/approval.py ← Human gate for high/medium risk
       │
-      ├─ router/adaptive.py  ← Feature extraction → ML/heuristic decide → execute
-      │      ├─ router/feature_extractor.py   (8-dim feature vector)
-      │      ├─ router/tradeoff_model.py      (cost/latency/accuracy study)
+      ├─ router/adaptive.py  ← Rule-based TRIM/CODE decision → execute
+      │      ├─ router/choose_route.py        (rules from tool tags)
       │      └─ codemode/runner.py            (Deno sandbox, tools bridged to gateway)
       │
       ├─ gateway/mcp_pool.py ← Connection pool to MCP servers
@@ -273,9 +250,9 @@ Request flow for POST /route_task:
       └─ audit/logger.py     ← Append-only JSONL event log
 
 
-Research contributions addressed by this codebase:
-  ① Learned routing policy          router/adaptive.py + feature_extractor.py
-  ② Cost–latency–accuracy model     router/tradeoff_model.py
-  ③ Caching + compression in mode   router/adaptive.py (_cache dict)
-  ④ Safety-aware routing            policy/engine.py + router/adaptive.py
-                                    (_decide() safety override)
+What this codebase contributes:
+  ① Rule-based TRIM vs CODE routing    router/choose_route.py + router/adaptive.py
+  ② Code Mode sandbox                  codemode/ (Deno, no permissions)
+  ③ Trimming + token metrics           trimming/ + gateway/metrics.py
+  ④ Safety: policy, taint, approvals   policy/ + gateway/approval.py + audit/
+  Future work: learned routing (needs a benchmark for labelled data).

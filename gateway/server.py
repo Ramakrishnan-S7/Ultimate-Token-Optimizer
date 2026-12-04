@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 
 from gateway.mcp_pool import MCPConnectionPool
 from gateway.approval import ApprovalHook
+from gateway.metrics import TokenMetrics
 from audit.logger import AuditLogger
 from policy.engine import PolicyEngine, PolicyDecision
 from policy.taint import TaintTracker, worst_source
@@ -49,6 +50,7 @@ from retrieval.models import ToolSpec
 from retrieval.reranker import make_cross_encoder_reranker
 from retrieval.tool_index import HybridIndex, build_index
 from retrieval.tool_specs import load_tool_specs
+from trimming.metrics import add_metric_hook, count_tokens
 from trimming.store import expand
 from trimming.trimmer import trim_result
 
@@ -132,6 +134,8 @@ approval: ApprovalHook
 audit: AuditLogger
 runner: DenoCodeRunner
 taint: TaintTracker = TaintTracker()
+token_metrics = TokenMetrics()
+add_metric_hook(token_metrics.record_trim)
 MCP_TOOL_TIMEOUT_SECONDS = float(os.getenv("MCP_TOOL_TIMEOUT_SECONDS", "30"))
 
 
@@ -144,6 +148,7 @@ async def lifespan(app: FastAPI):
     runner  = DenoCodeRunner(bridge_factory=_make_sandbox_bridge)
     approval = ApprovalHook()
     taint   = TaintTracker()
+    token_metrics.reset()
     router  = AdaptiveRouter(pool, runner, audit)
 
     await pool.connect_all()
@@ -231,6 +236,7 @@ def _make_sandbox_bridge(
     inside the sandbox, so it is not trimmed.
     """
     caller = f"sandbox:{task_id}"
+    usage = {"raw_tokens": 0}   # raw tool data that stayed inside the sandbox
 
     async def bridge(tool: str, arguments: dict[str, Any]) -> Any:
         server_id, sep, tool_name = tool.partition("__")
@@ -264,6 +270,7 @@ def _make_sandbox_bridge(
             )
             # Data seen in the sandbox can flow back via printed output.
             taint.record(caller_id or caller, raw, meta.get("source", "internal"))
+            usage["raw_tokens"] += count_tokens(raw)
             return raw
         except asyncio.TimeoutError:
             status, error = "error", f"MCP tool call timed out after {MCP_TOOL_TIMEOUT_SECONDS:g}s"
@@ -277,6 +284,7 @@ def _make_sandbox_bridge(
                       status=status, error=error,
                       latency_ms=round((time.monotonic() - t0) * 1000, 2))
 
+    bridge.usage = usage  # type: ignore[attr-defined]
     return bridge
 
 
@@ -605,13 +613,18 @@ async def run_code(req: RunCodeRequest, request: Request):
         await _maybe_approve(request_id, {"code_snippet": req.code[:200]})
         approved = True
 
+    bridge = _make_sandbox_bridge(request_id, req.risk_level, approved,
+                                  caller_id=req.caller_id)
     outcome = await runner.run_code(
         req.code,
         Limits(**req.limits.model_dump()),
-        bridge=_make_sandbox_bridge(request_id, req.risk_level, approved,
-                                    caller_id=req.caller_id),
+        bridge=bridge,
         context=req.context,
     )
+    raw_tokens = bridge.usage["raw_tokens"]
+    if outcome.ok and raw_tokens:
+        token_metrics.record_code(
+            raw_tokens, count_tokens({"stdout": outcome.stdout, "result": outcome.result}))
 
     audit.log("run_code", request_id=request_id, caller=req.caller_id,
               risk_level=req.risk_level,
@@ -721,7 +734,6 @@ async def route_task(req: RouteTaskRequest):
         "execution_mode": routing["execution_mode"],
         "route_reason": routing.get("route_reason"),
         "fallback_from": routing.get("fallback_from"),
-        "routing_features": routing["features"],
         "latency_ms": latency_ms,
     }
 
@@ -813,6 +825,16 @@ async def request_batch_approval(req: BatchApprovalRequest):
 @app.get("/health")
 async def health():
     return {"status": "ok", "servers": list(pool.servers.keys())}
+
+
+@app.get("/metrics")
+async def metrics():
+    """Token savings (TRIM and CODE), per-path success rates, and audit stats."""
+    return {
+        "tokens": token_metrics.snapshot(),
+        "routes": router.stats() if "router" in globals() else {},
+        "events": audit.stats(),
+    }
 
 
 @app.get("/audit/recent")

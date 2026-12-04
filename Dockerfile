@@ -14,13 +14,17 @@ FROM docker.io/library/python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    DENO_NO_UPDATE_CHECK=1
+    DENO_NO_UPDATE_CHECK=1 \
+    TIKTOKEN_CACHE_DIR=/opt/tiktoken
 
 COPY --from=deno /deno /usr/local/bin/deno
 
 WORKDIR /app
 COPY docker/requirements.txt /tmp/requirements.txt
 RUN pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt
+# Fetch the tokenizer at build time, so token counts work in the read-only,
+# offline container (o200k_base is the gpt-4o / gpt-4o-mini tokenizer).
+RUN python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"
 
 COPY . /app
 

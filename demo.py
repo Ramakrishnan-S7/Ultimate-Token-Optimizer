@@ -180,9 +180,15 @@ def audit_tail() -> None:
 
 
 if __name__ == "__main__":
-    try:
-        client.get("/health").raise_for_status()
-    except httpx.HTTPError:
+    for attempt in range(30):          # the gateway may still be starting its MCP servers
+        try:
+            client.get("/health").raise_for_status()
+            break
+        except httpx.HTTPError:
+            if attempt == 0:
+                print("Waiting for the gateway to start…")
+            time.sleep(1)
+    else:
         sys.exit(f"Gateway not reachable at {BASE}. Start it with: uvicorn gateway.server:app --port 8000")
     task_a()
     task_b()

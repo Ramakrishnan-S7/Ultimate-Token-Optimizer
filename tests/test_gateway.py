@@ -69,86 +69,9 @@ class TestPolicyEngine:
             assert d.action == "deny", f"{name} should be denied"
 
 
-# ─── Feature Extractor Tests ──────────────────────────────────────────────────
-
-class TestFeatureExtractor:
-    def setup_method(self):
-        from router.feature_extractor import FeatureExtractor
-        self.fx = FeatureExtractor()
-
-    def _extract(self, description="do something", tool_name="search_web",
-                 arguments=None, risk_level="low"):
-        return self.fx.extract(
-            description=description,
-            tool_name=tool_name,
-            arguments=arguments or {"query": "test"},
-            risk_level=risk_level,
-            direct_success_rate=0.9,
-            code_success_rate=0.85,
-            direct_avg_latency=100.0,
-        )
-
-    def test_feature_vector_length(self):
-        f = self._extract()
-        assert len(f) == 8
-
-    def test_high_risk_score(self):
-        f = self._extract(risk_level="high")
-        assert f[3] == 1.0
-
-    def test_low_risk_score(self):
-        f = self._extract(risk_level="low")
-        assert f[3] == 0.0
-
-    def test_chaining_detected(self):
-        f = self._extract(description="search the web then save the results")
-        assert f[2] == 1.0
-
-    def test_no_chaining(self):
-        f = self._extract(description="just search the web")
-        assert f[2] == 0.0
-
-    def test_large_result_tool(self):
-        f = self._extract(tool_name="run_query")
-        assert f[1] > 0.0
-
-    def test_all_features_in_range(self):
-        for risk in ("low", "medium", "high"):
-            f = self._extract(risk_level=risk)
-            assert all(0.0 <= x <= 10.0 for x in f), f"out of range: {f}"
-
-
 # ─── Adaptive Mode Selection Tests ────────────────────────────────────────────
 
 class TestAdaptiveRouterModes:
-    def test_large_single_call_uses_trim_path(self):
-        from router.adaptive import AdaptiveRouter
-
-        features = [1.0, 1.0, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1]
-        assert AdaptiveRouter._heuristic(features) == "direct"
-
-    def test_chained_task_uses_code_path(self):
-        from router.adaptive import AdaptiveRouter
-
-        features = [2.0, 0.4, 1.0, 0.0, 0.5, 0.9, 0.85, 0.1]
-        assert AdaptiveRouter._heuristic(features) == "code"
-
-    def test_many_calls_use_code_path(self):
-        from router.adaptive import AdaptiveRouter
-
-        features = [4.0, 0.2, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1]
-        assert AdaptiveRouter._heuristic(features) == "code"
-
-    def test_learned_model_cannot_send_simple_task_to_code(self):
-        from router.adaptive import AdaptiveRouter
-
-        router = AdaptiveRouter(pool=None, runner=None, audit=None)
-        router._model = MagicMock()
-        router._model.predict_proba.return_value = [[0.0, 1.0]]
-        features = [1.0, 1.0, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1]
-
-        assert router._decide(features, "low") == "direct"
-
     def test_route_reports_trim_for_direct_calls_and_cache_hits(self):
         from router.adaptive import AdaptiveRouter
 
@@ -210,43 +133,6 @@ class TestAdaptiveRouterModes:
 # Code Mode runner tests live in tests/test_code_mode.py
 
 
-# ─── Trade-off Model Tests ────────────────────────────────────────────────────
-
-class TestTradeoffModel:
-    @pytest.fixture
-    def model(self):
-        from router.tradeoff_model import TradeoffModel
-        return TradeoffModel()
-
-    def _features(self, tool_calls=1, large=False, chain=False, risk="low"):
-        risk_score = {"low": 0.0, "medium": 0.5, "high": 1.0}[risk]
-        return [tool_calls, 1.0 if large else 0.0, 1.0 if chain else 0.0,
-                risk_score, 0.5, 0.9, 0.85, 0.1]
-
-    def test_crossover_unknown_before_data(self, model):
-        f = self._features()
-        cp = model.crossover_point(f)
-        assert cp["cost_winner"] == "unknown"
-
-    def test_crossover_after_observations(self, model):
-        f = self._features(tool_calls=1)
-        # Direct is fast and cheap for simple calls
-        for _ in range(5):
-            model.record(f, "direct", True,  50.0,  100, 50)
-            model.record(f, "code",   True, 300.0, 1000, 500)
-        cp = model.crossover_point(f)
-        assert cp["cost_winner"] == "direct"
-        assert cp["latency_winner"] == "direct"
-
-    def test_pareto_prefers_accurate(self, model):
-        f = self._features(chain=True, large=True)
-        for _ in range(10):
-            model.record(f, "direct", False, 100.0)   # direct fails often
-            model.record(f, "code",   True,  400.0)   # code always succeeds
-        mode = model.pareto_mode(f, {"accuracy": 0.8, "cost": 0.1, "latency": 0.1})
-        assert mode == "code"
-
-
 # ─── Approval Hook Tests ──────────────────────────────────────────────────────
 
 class TestApprovalHook:
@@ -293,7 +179,6 @@ def test_route_task_returns_trimmed_result_with_explicit_mode(monkeypatch):
         "mode": "trim",
         "execution_mode": "direct",
         "result": {"status": "ok", "unused": "drop this"},
-        "features": [1.0, 0.0, 0.0, 0.0, 0.5, 0.9, 0.85, 0.1],
         "requires_approval": False,
     })
     mocked_audit = MagicMock()

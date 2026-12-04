@@ -6,10 +6,6 @@ pyyaml>=6.0.1
 httpx>=0.27.0
 python-dotenv>=1.0.1
 
-# Router ML (optional – falls back to heuristic without it)
-numpy>=1.26.0
-scikit-learn>=1.4.0
-
 # Agent demo
 openai>=1.30.0
 
