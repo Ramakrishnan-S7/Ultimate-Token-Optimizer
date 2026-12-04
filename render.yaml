@@ -1,0 +1,18 @@
+﻿services:
+  - type: web
+    name: ultimate-token-optimizer
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: uvicorn gateway.unified:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: MCP_SERVERS_CONFIG
+        value: gateway/servers.real.yaml
+      - key: APPROVAL_TIMEOUT_SECONDS
+        value: "120"
+      - key: TOOL_RETRIEVAL_MODE
+        value: bm25
