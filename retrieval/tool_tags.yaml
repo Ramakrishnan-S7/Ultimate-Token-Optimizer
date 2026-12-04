@@ -1,19 +1,68 @@
+
 # Exact names, tool-name patterns, and namespaced patterns may be used here.
-# These values override the loader's inferred metadata.
+# These values override inferred tool metadata.
+
 tools:
-  web_search__search_web:
-    returns: many
+  web_search__fetch:
     effect: read
     source: external
+
   communication__send_email:
     effect: write
     source: external
-  # Write-like tool names from real MCP servers (e.g. the filesystem server)
+
+  communication__list_outbox:
+    effect: read
+    source: external
+
+  communication__search_outbox:
+    effect: read
+    source: external
+
+  communication__outbox_summary:
+    effect: read
+    source: external
+
+  inventory__list_inventory:
+    effect: read
+    source: internal
+
+  inventory__get_product:
+    effect: read
+    source: internal
+
+  inventory__search_products:
+    effect: read
+    source: internal
+
+  inventory__low_stock_alerts:
+    effect: read
+    source: internal
+
+  inventory__inventory_summary:
+    effect: read
+    source: internal
+
+  inventory__update_stock:
+    effect: write
+    source: internal
+
+  inventory__adjust_stock:
+    effect: write
+    source: internal
+
+  inventory__create_product:
+    effect: write
+    source: internal
+
   "write_*":
     effect: write
+
   "edit_*":
     effect: write
+
   "move_*":
     effect: write
+
   "create_*":
     effect: write

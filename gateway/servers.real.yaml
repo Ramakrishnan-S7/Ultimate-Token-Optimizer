@@ -1,54 +1,48 @@
-# gateway/servers.real.yaml
-# ─────────────────────────────────────────────────────────────────────────────
-# REAL MCP servers, spoken to over stdio with the official `mcp` SDK.
-#   MCP_SERVERS_CONFIG=gateway/servers.real.yaml uvicorn gateway.server:app
-# A server whose command is missing is skipped with a message; the rest work.
-# ─────────────────────────────────────────────────────────────────────────────
+
+# REAL MCP servers using the official MCP SDK over stdio.
 
 mode: real
 
 servers:
 
-  # Official MCP "fetch" server: reads real web pages (untrusted → external).
-  #   pip install mcp-server-fetch
-  # --allow-private-ips lets demo.py serve its injected page from localhost.
-  # Remove it outside the demo: it would let the agent reach your local network.
   - id: web_search
     transport: stdio
     command: ["mcp-server-fetch", "--allow-private-ips"]
     tags: [search, read, external]
-    description: "Fetch web pages (official MCP fetch server)"
+    description: "Fetch web pages using the official MCP fetch server"
 
-  # Company data: real MCP servers backed by a SQLite file (demo_servers/).
   - id: billing
     transport: stdio
     command: ["python", "-m", "demo_servers.company_server", "billing"]
     tags: [billing, read, internal]
-    description: "Invoices in SQLite (~2,000 rows)"
+    description: "Invoice management and financial reporting"
 
   - id: orders
     transport: stdio
     command: ["python", "-m", "demo_servers.company_server", "orders"]
     tags: [orders, read, internal]
-    description: "Orders in SQLite (500 rows)"
+    description: "Customer order and shipment management"
 
   - id: crm
     transport: stdio
     command: ["python", "-m", "demo_servers.company_server", "crm"]
     tags: [crm, read, internal]
-    description: "Customers in SQLite (200 rows)"
+    description: "Customer relationship management"
 
-  # Email: writes to demo_servers/outbox.jsonl. Never sends real mail.
   - id: communication
     transport: stdio
     command: ["python", "-m", "demo_servers.company_server", "outbox"]
     tags: [communication, write, external]
-    description: "Email outbox (local file)"
+    description: "Local demo email outbox"
 
-  # Optional: official MCP filesystem server, limited to demo_servers/files.
-  #   needs Node.js: npm i -g @modelcontextprotocol/server-filesystem
+  - id: inventory
+    transport: stdio
+    command: ["python", "-m", "demo_servers.company_server", "inventory"]
+    tags: [inventory, read, write, internal]
+    description: "Product catalogue, warehouse stock and inventory operations"
+
   - id: filesystem
     transport: stdio
     command: ["mcp-server-filesystem", "demo_servers/files"]
     tags: [filesystem, read, write]
-    description: "Files in demo_servers/files (official MCP filesystem server)"
+    description: "Filesystem access restricted to demo_servers/files"
