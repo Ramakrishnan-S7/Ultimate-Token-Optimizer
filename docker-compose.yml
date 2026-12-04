@@ -1,0 +1,33 @@
+# docker compose up --build -d
+# docker compose exec gateway python demo.py
+# docker compose logs -f gateway
+# docker compose exec gateway cat /data/outbox.jsonl
+
+services:
+  gateway:
+    build: .
+    image: mcp-adaptive-gateway:latest
+    ports:
+      - "127.0.0.1:8000:8000"     # only reachable from this machine
+    environment:
+      # Set to gateway/servers.yaml to use the stub tools instead of real MCP servers.
+      MCP_SERVERS_CONFIG: gateway/servers.real.yaml
+      APPROVAL_TIMEOUT_SECONDS: "120"
+    volumes:
+      - gateway-data:/data        # audit log, SQLite database, email outbox
+    # Hardening: the code that runs model-written scripts lives in here, so
+    # keep the box small even if the Deno sandbox were ever escaped.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m            # Deno's per-run temp dirs, caches
+      - /home/gateway:size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: 2
+    restart: unless-stopped
+
+volumes:
+  gateway-data:

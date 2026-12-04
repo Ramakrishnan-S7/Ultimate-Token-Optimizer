@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.env
+.env.*
+audit/audit.log
+logs/
+demo_servers/company.db
+demo_servers/outbox.jsonl
+*.patch
+mcp_gateway

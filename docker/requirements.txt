@@ -1,0 +1,17 @@
+# Slim, pinned dependency set for the Docker image (versions tested together).
+# Leaves out sentence-transformers (pulls in PyTorch, several GB): tool
+# retrieval uses BM25 by default (TOOL_RETRIEVAL_MODE=bm25).
+fastapi==0.165.1
+uvicorn[standard]==0.54.0
+pydantic==2.13.5
+pyyaml==6.0.3
+httpx==0.29.0
+python-dotenv==1.2.3
+numpy==2.5.3
+scikit-learn==1.9.1
+tiktoken>=0.7.0
+openai>=1.30.0
+mcp==2.3.0
+mcp-server-fetch==2026.11.27
+pytest==9.1.1
+pytest-asyncio==1.5.0

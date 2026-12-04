@@ -107,6 +107,32 @@ stops with a clear setup error.
 
 ---
 
+## Running with Docker
+
+One command, no local Python/Deno setup. The image has Python, a pinned Deno
+for Code Mode, and the MCP servers; Compose runs the gateway against the real
+MCP servers (`gateway/servers.real.yaml`).
+
+```bash
+docker compose up --build -d                    # gateway on http://localhost:8000
+docker compose exec gateway python demo.py      # tasks A–C + the injection attack
+docker compose exec gateway cat /data/outbox.jsonl   # emails "sent" by the demo
+docker compose logs -f gateway                  # audit lines as they happen
+docker compose exec gateway pytest -q           # test suite inside the image
+docker compose down                             # stop (add -v to wipe /data)
+```
+
+The container is hardened because it runs model-written code: non-root user,
+read-only filesystem (only `/data` and `/tmp` are writable), all Linux
+capabilities dropped, no privilege escalation, and memory/CPU/process limits.
+The port is bound to `127.0.0.1` only. To use the stub tools instead, set
+`MCP_SERVERS_CONFIG: gateway/servers.yaml` in `docker-compose.yml`.
+
+The image installs `docker/requirements.txt`, which leaves out
+`sentence-transformers` (PyTorch) to stay small; retrieval uses BM25.
+
+---
+
 ## Running the Gateway
 
 ```bash
