@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import json
 import os
+import os
 import threading
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-LOG_PATH    = Path("audit/audit.log")
+LOG_PATH    = Path(os.getenv("AUDIT_LOG_PATH", "audit/audit.log"))
 BUFFER_SIZE = 1000   # entries kept in memory
 
 
