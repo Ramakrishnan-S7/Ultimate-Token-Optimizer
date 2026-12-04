@@ -140,7 +140,7 @@ async def lifespan(app: FastAPI):
     global pool, policy, router, approval, audit, runner, taint
     audit   = AuditLogger()
     policy  = PolicyEngine("policy/policy.yaml")
-    pool    = MCPConnectionPool("gateway/servers.yaml")
+    pool    = MCPConnectionPool(os.getenv("MCP_SERVERS_CONFIG", "gateway/servers.yaml"))
     runner  = DenoCodeRunner(bridge_factory=_make_sandbox_bridge)
     approval = ApprovalHook()
     taint   = TaintTracker()

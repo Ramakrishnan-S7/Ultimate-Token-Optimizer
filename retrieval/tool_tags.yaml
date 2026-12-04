@@ -8,3 +8,12 @@ tools:
   communication__send_email:
     effect: write
     source: external
+  # Write-like tool names from real MCP servers (e.g. the filesystem server)
+  "write_*":
+    effect: write
+  "edit_*":
+    effect: write
+  "move_*":
+    effect: write
+  "create_*":
+    effect: write

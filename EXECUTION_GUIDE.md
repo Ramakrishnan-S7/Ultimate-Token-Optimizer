@@ -448,22 +448,26 @@ the model instead of ~23,000 for the raw unpaid invoices.
 
 ## Adapting for Production
 
-### Replace stub MCP connections
-In `gateway/mcp_pool.py`, replace `_connect()` and `call_tool()` with real MCP SDK calls:
+### Real MCP servers
+The pool speaks real MCP over stdio (official `mcp` SDK) when the config says
+`mode: real` (or `MCP_MODE=real`). `gateway/servers.real.yaml` wires up:
 
-```python
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+| id | server | data |
+|---|---|---|
+| `web_search` | official `mcp-server-fetch` | real web pages (external) |
+| `billing`, `orders`, `crm` | `demo_servers/company_server.py` (official SDK) | SQLite file built from the demo data |
+| `communication` | `demo_servers/company_server.py outbox` | writes to `demo_servers/outbox.jsonl`, never sends mail |
+| `filesystem` (optional) | official `mcp-server-filesystem` | files in `demo_servers/files` |
 
-async def _connect(self, srv: MCPServer):
-    params = StdioServerParameters(command=srv.command[0], args=srv.command[1:])
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            srv._tools_cache = (await session.list_tools()).tools
-            srv._session = session
-            srv.connected = True
+```bash
+pip install -r requirements.txt
+MCP_SERVERS_CONFIG=gateway/servers.real.yaml uvicorn gateway.server:app --port 8000
+python demo.py
 ```
+
+A server whose command isn't installed is skipped with a message. To add any
+other MCP server, add an entry with its `command` and `tags` (`external` for
+untrusted data). Tests and the default config keep using stubs.
 
 ### Harden the code sandbox
 Code Mode already runs in Deno with no permissions. Two things Deno permissions

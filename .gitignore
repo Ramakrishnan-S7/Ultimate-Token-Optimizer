@@ -17,3 +17,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+demo_servers/company.db
+demo_servers/company.tmp
+demo_servers/outbox.jsonl
