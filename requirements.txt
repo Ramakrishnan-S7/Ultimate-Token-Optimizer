@@ -19,6 +19,10 @@ sentence-transformers>=2.7.0
 # Optional accurate token counting (character approximation fallback)
 tiktoken>=0.7.0
 
+# Real MCP mode (gateway/servers.real.yaml)
+mcp>=2.3,<3
+mcp-server-fetch>=2026.11.27
+
 # Testing
 pytest>=8.2.0
 pytest-asyncio>=0.23.0
