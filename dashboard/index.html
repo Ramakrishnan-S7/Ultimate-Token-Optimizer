@@ -1,0 +1,179 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ultimate Token Optimizer</title>
+<style>
+:root{--bg:#090d16;--panel:#111827;--panel2:#151e2e;--line:#253247;--text:#edf2fa;--muted:#8998ad;--blue:#70a5ff;--green:#42d6a0;--purple:#b69aff;--orange:#ffbd72}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Segoe UI,Arial,sans-serif}
+header{height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 5%;background:#0c1220}
+.brand{display:flex;align-items:center;gap:13px;font-weight:700;font-size:17px}
+.logo{width:35px;height:35px;border-radius:10px;background:linear-gradient(135deg,#4389ff,#9c70ff);display:grid;place-items:center;font-size:19px}
+.status{font-size:12px;color:var(--green);border:1px solid #245b4b;padding:7px 12px;border-radius:20px}
+main{max-width:1400px;margin:auto;padding:34px 5% 60px}
+.eyebrow{color:var(--blue);font-size:11px;letter-spacing:2px;font-weight:700;text-transform:uppercase}
+h1{font-size:30px;margin:10px 0 7px;letter-spacing:-.8px}
+.sub{color:var(--muted);font-size:14px;margin:0}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;margin:28px 0 20px;flex-wrap:wrap}
+select,button{background:var(--panel2);color:var(--text);border:1px solid var(--line);padding:10px 13px;border-radius:8px;font-size:13px}
+button{cursor:pointer}button:hover{border-color:var(--blue)}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:15px}
+.card,.section{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.card{padding:20px;min-height:125px}
+.card-label{font-size:12px;color:var(--muted)}
+.card-value{font-size:29px;font-weight:700;margin:14px 0 5px;letter-spacing:-1px}
+.card-foot{font-size:11px;color:var(--muted)}
+.green{color:var(--green)}.blue{color:var(--blue)}.purple{color:var(--purple)}.orange{color:var(--orange)}
+.section{padding:22px;margin-top:18px}
+.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:10px}
+h2{font-size:15px;margin:0;font-weight:650}
+.section-note{font-size:11px;color:var(--muted)}
+.comparison{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.mode{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:16px}
+.mode-name{font-size:13px;font-weight:700}
+.mode-value{font-size:24px;font-weight:700;margin:13px 0 5px}
+.track{height:6px;background:#263349;border-radius:9px;overflow:hidden;margin-top:12px}
+.fill{height:100%;border-radius:9px;background:var(--blue)}
+.mode:nth-child(2) .fill{background:var(--green)}
+.mode:nth-child(3) .fill{background:var(--purple)}
+.mode:nth-child(4) .fill{background:var(--orange)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.chart-row{display:grid;grid-template-columns:90px 1fr 55px;align-items:center;gap:12px;margin:18px 0;font-size:12px}
+.chart-track{height:10px;border-radius:10px;background:#263349;overflow:hidden}
+.chart-fill{height:100%;border-radius:10px;background:var(--blue)}
+.chart-number{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-weight:500;padding:12px 10px;border-bottom:1px solid var(--line)}
+td{padding:13px 10px;border-bottom:1px solid #202b3d}
+tbody tr:hover{background:#172235}
+.pill{padding:4px 8px;border-radius:20px;font-size:10px;background:#173c32;color:var(--green)}
+.fail{background:#442629;color:#ff9a9a}
+.mono{font-family:Consolas,monospace}
+.empty{color:var(--muted);padding:25px;text-align:center}
+footer{text-align:center;color:var(--muted);font-size:11px;margin-top:30px}
+@media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.comparison{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}}
+@media(max-width:520px){main{padding:25px 4%}.cards{grid-template-columns:1fr 1fr;gap:9px}.card{padding:13px}.card-value{font-size:23px}.comparison{grid-template-columns:1fr 1fr}.section{padding:15px;overflow-x:auto}h1{font-size:24px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><div class="logo">ϟ</div> Ultimate Token Optimizer</div>
+ <div class="status">● SYSTEM ONLINE</div>
+</header>
+<main>
+ <div class="eyebrow">Performance analytics</div>
+ <h1>Benchmark Dashboard</h1>
+ <p class="sub">Measure token efficiency, execution performance and correctness across optimization modes.</p>
+
+ <div class="toolbar">
+  <div><div class="section-note">SELECT BENCHMARK RUN</div><select id="runSelect"><option>Loading runs...</option></select></div>
+  <button id="refresh">↻ Refresh data</button>
+ </div>
+
+ <div class="cards">
+  <div class="card"><div class="card-label">TOKEN REDUCTION</div><div class="card-value green" id="reduction">—</div><div class="card-foot">Ultimate Optimizer average</div></div>
+  <div class="card"><div class="card-label">CORRECTNESS</div><div class="card-value blue" id="accuracy">—</div><div class="card-foot">Across benchmark executions</div></div>
+  <div class="card"><div class="card-label">EXECUTIONS PASSED</div><div class="card-value purple" id="passed">—</div><div class="card-foot" id="total">Benchmark executions</div></div>
+  <div class="card"><div class="card-label">AVERAGE LATENCY</div><div class="card-value orange" id="latency">—</div><div class="card-foot">Ultimate Optimizer · milliseconds</div></div>
+ </div>
+
+ <section class="section">
+  <div class="section-head"><h2>Optimization mode comparison</h2><span class="section-note">Average token reduction</span></div>
+  <div class="comparison" id="comparison"></div>
+ </section>
+
+ <div class="charts">
+  <section class="section">
+   <div class="section-head"><h2>Token reduction by mode</h2><span class="section-note">Percentage</span></div>
+   <div id="tokenChart"></div>
+  </section>
+  <section class="section">
+   <div class="section-head"><h2>Average latency by mode</h2><span class="section-note">Milliseconds</span></div>
+   <div id="latencyChart"></div>
+  </section>
+ </div>
+
+ <section class="section">
+  <div class="section-head"><h2>Domain performance</h2><span class="section-note">Actual task results</span></div>
+  <div style="overflow-x:auto"><table><thead><tr><th>DOMAIN</th><th>TASKS</th><th>BASELINE TOKENS</th><th>OPTIMIZER TOKENS</th><th>REDUCTION</th><th>CORRECT</th></tr></thead><tbody id="domainRows"></tbody></table></div>
+ </section>
+
+ <section class="section">
+  <div class="section-head"><h2>Task execution details</h2><span class="section-note" id="runId"></span></div>
+  <div style="overflow-x:auto"><table><thead><tr><th>TASK</th><th>DOMAIN</th><th>MODE</th><th>RAW TOKENS</th><th>RETURNED</th><th>LATENCY</th><th>STATUS</th></tr></thead><tbody id="taskRows"></tbody></table></div>
+ </section>
+ <footer>ULTIMATE TOKEN OPTIMIZER · LIVE BENCHMARK DATA · LOCAL DEPLOYMENT</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let current=null;
+const modes=["baseline","trim","code","optimizer"];
+const pretty=m=>m==="optimizer"?"Ultimate Optimizer":m.toUpperCase();
+const num=n=>Number(n||0).toLocaleString("en-US");
+const pct=n=>Number(n||0).toFixed(2)+"%";
+
+async function loadRuns(){
+ const res=await fetch("/api/runs");
+ const data=await res.json();
+ const select=$("runSelect");
+ select.innerHTML="";
+ data.runs.forEach(run=>{
+  const opt=document.createElement("option");
+  opt.value=run.run_id;
+  opt.textContent=(run.run_id||"").slice(0,8)+" · "+(run.total_records||0)+" records · "+(run.timestamp||"").slice(0,19).replace("T"," ");
+  select.appendChild(opt);
+ });
+ if(!data.runs.length){select.innerHTML="<option>No benchmark runs found</option>";return}
+ select.value=data.runs[0].run_id;
+ await loadRun(select.value);
+}
+async function loadRun(id){
+ const res=await fetch("/api/run/"+id);
+ if(!res.ok)throw new Error("Could not load benchmark results");
+ current=await res.json();
+ render(current);
+}
+function render(data){
+ const s=data.summary, records=data.records||[], stats=s.modes||{};
+ const opt=stats.optimizer||{};
+ $("reduction").textContent=pct(opt.average_reduction_percent);
+ $("accuracy").textContent=pct(opt.accuracy);
+ $("passed").textContent=num(opt.successful);
+ $("total").textContent="of "+num(opt.tasks)+" optimizer tasks";
+ $("latency").textContent=Number(opt.average_latency_ms||0).toFixed(2)+" ms";
+ $("runId").textContent="RUN "+s.run_id;
+ const colors={baseline:"#70a5ff",trim:"#42d6a0",code:"#b69aff",optimizer:"#ffbd72"};
+ $("comparison").innerHTML=modes.map(m=>{
+  const v=stats[m]||{},r=Number(v.average_reduction_percent||0);
+  return `<div class="mode"><div class="mode-name">${pretty(m)}</div><div class="mode-value">${pct(r)}</div><div class="card-foot">${num(v.correct)}/${num(v.tasks)} correct · ${Number(v.average_latency_ms||0).toFixed(2)} ms</div><div class="track"><div class="fill" style="width:${Math.min(100,Math.max(0,r))}%;background:${colors[m]}"></div></div></div>`;
+ }).join("");
+ const chart=(key,label)=>{
+  const max=Math.max(1,...modes.map(m=>Number(stats[m]?.[key]||0)));
+  return modes.map(m=>{
+   const v=Number(stats[m]?.[key]||0);
+   return `<div class="chart-row"><span>${label(m)}</span><div class="chart-track"><div class="chart-fill" style="width:${v/max*100}%"></div></div><span class="chart-number">${key==="average_reduction_percent"?v.toFixed(1)+"%":v.toFixed(1)}</span></div>`;
+  }).join("");
+ };
+ $("tokenChart").innerHTML=chart("average_reduction_percent",pretty);
+ $("latencyChart").innerHTML=chart("average_latency_ms",pretty);
+ const domains=[...new Set(records.map(r=>r.domain))];
+ $("domainRows").innerHTML=domains.map(d=>{
+  const base=records.filter(r=>r.domain===d&&r.mode==="baseline");
+  const optRows=records.filter(r=>r.domain===d&&r.mode==="optimizer");
+  const raw=base.reduce((a,r)=>a+r.raw_tokens,0);
+  const returned=optRows.reduce((a,r)=>a+r.returned_tokens,0);
+  const correct=optRows.filter(r=>r.correct).length;
+  const reduction=raw?((raw-returned)/raw*100):0;
+  return `<tr><td>${d.toUpperCase()}</td><td>${optRows.length}</td><td>${num(raw)}</td><td>${num(returned)}</td><td class="green">${pct(reduction)}</td><td>${correct}/${optRows.length}</td></tr>`;
+ }).join("");
+ $("taskRows").innerHTML=records.map(r=>`<tr><td class="mono">${r.task_id}</td><td>${r.domain}</td><td>${r.mode.toUpperCase()}</td><td>${num(r.raw_tokens)}</td><td>${num(r.returned_tokens)}</td><td>${Number(r.latency_ms||0).toFixed(2)} ms</td><td><span class="pill ${r.success&&r.correct?"":"fail"}">${r.success&&r.correct?"PASS":"FAIL"}</span></td></tr>`).join("");
+}
+$("refresh").addEventListener("click",()=>loadRuns().catch(showError));
+$("runSelect").addEventListener("change",e=>loadRun(e.target.value).catch(showError));
+function showError(e){alert(e.message||"Dashboard data could not be loaded")}
+loadRuns().catch(showError);
+</script>
+</body>
+</html>

@@ -20,3 +20,8 @@ Thumbs.db
 demo_servers/company.db
 demo_servers/company.tmp
 demo_servers/outbox.jsonl
+
+# Benchmark: retain only the final validated run
+benchmark/results/*
+!benchmark/results/c35dbab0-c9d3-4355-b805-78be55e6cccf.jsonl
+!benchmark/results/c35dbab0-c9d3-4355-b805-78be55e6cccf_summary.json

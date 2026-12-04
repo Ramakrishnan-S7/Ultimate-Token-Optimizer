@@ -1,25 +1,18 @@
-# docker compose up --build -d
-# docker compose exec gateway python demo.py
-# docker compose logs -f gateway
-# docker compose exec gateway cat /data/outbox.jsonl
-
+﻿
 services:
   gateway:
     build: .
     image: mcp-adaptive-gateway:latest
     ports:
-      - "127.0.0.1:8000:8000"     # only reachable from this machine
+      - "127.0.0.1:8000:8000"
     environment:
-      # Set to gateway/servers.yaml to use the stub tools instead of real MCP servers.
       MCP_SERVERS_CONFIG: gateway/servers.real.yaml
       APPROVAL_TIMEOUT_SECONDS: "120"
     volumes:
-      - gateway-data:/data        # audit log, SQLite database, email outbox
-    # Hardening: the code that runs model-written scripts lives in here, so
-    # keep the box small even if the Deno sandbox were ever escaped.
+      - gateway-data:/data
     read_only: true
     tmpfs:
-      - /tmp:size=256m            # Deno's per-run temp dirs, caches
+      - /tmp:size=256m
       - /home/gateway:size=64m
     cap_drop: [ALL]
     security_opt:
@@ -29,5 +22,50 @@ services:
     cpus: 2
     restart: unless-stopped
 
+  benchmark:
+    image: mcp-adaptive-gateway:latest
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      MCP_SERVERS_CONFIG: gateway/servers.real.yaml
+      APPROVAL_TIMEOUT_SECONDS: "120"
+      COMPANY_DB: /data/company.db
+      OUTBOX_PATH: /data/outbox.jsonl
+      AUDIT_LOG_PATH: /data/audit.log
+    volumes:
+      - benchmark-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+      - /home/gateway:size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: 2
+    restart: unless-stopped
+
+
+  dashboard:
+    image: mcp-adaptive-gateway:latest
+    ports:
+      - "127.0.0.1:8002:8000"
+    volumes:
+      - ./dashboard:/app/dashboard:ro
+      - ./benchmark/results:/app/benchmark/results:ro
+    command: ["uvicorn", "dashboard.server:app", "--host", "0.0.0.0", "--port", "8000"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    restart: unless-stopped
+
 volumes:
   gateway-data:
+  benchmark-data:
+

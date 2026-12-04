@@ -1,0 +1,94 @@
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ultimate Token Optimizer Benchmark Result",
+  "description": "One result record for a single benchmark task executed in one benchmark mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "task_id",
+    "mode",
+    "domain",
+    "timestamp",
+    "success",
+    "correct",
+    "raw_tokens",
+    "returned_tokens",
+    "tokens_saved",
+    "reduction_percent",
+    "latency_ms",
+    "tool_calls",
+    "fallback",
+    "route",
+    "token_count_method"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["baseline", "trim", "code", "optimizer"]
+    },
+    "domain": {
+      "type": "string",
+      "enum": ["billing", "orders", "crm", "inventory"]
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "success": {
+      "type": "boolean"
+    },
+    "correct": {
+      "type": ["boolean", "null"]
+    },
+    "error": {
+      "type": ["string", "null"]
+    },
+    "raw_tokens": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "returned_tokens": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "tokens_saved": {
+      "type": ["integer", "null"]
+    },
+    "reduction_percent": {
+      "type": ["number", "null"]
+    },
+    "latency_ms": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "tool_calls": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fallback": {
+      "type": "boolean"
+    },
+    "route": {
+      "type": ["string", "null"],
+      "enum": ["trim", "code", "direct", null]
+    },
+    "token_count_method": {
+      "type": "string",
+      "enum": ["tiktoken", "byte_estimate"]
+    },
+    "execution_details": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

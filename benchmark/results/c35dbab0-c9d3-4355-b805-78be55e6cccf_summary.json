@@ -1,0 +1,59 @@
+{
+  "run_id": "c35dbab0-c9d3-4355-b805-78be55e6cccf",
+  "timestamp": "2026-12-04T17:12:57.894437+00:00",
+  "total_records": 96,
+  "modes": {
+    "baseline": {
+      "tasks": 24,
+      "successful": 24,
+      "correct": 24,
+      "success_rate": 100.0,
+      "accuracy": 100.0,
+      "average_latency_ms": 4.561,
+      "average_raw_tokens": 13977.58,
+      "average_returned_tokens": 13977.58,
+      "average_reduction_percent": 0.0,
+      "total_tool_calls": 24,
+      "fallbacks": 0
+    },
+    "trim": {
+      "tasks": 24,
+      "successful": 24,
+      "correct": 24,
+      "success_rate": 100.0,
+      "accuracy": 100.0,
+      "average_latency_ms": 20.382,
+      "average_raw_tokens": 13977.58,
+      "average_returned_tokens": 216.79,
+      "average_reduction_percent": 45.69,
+      "total_tool_calls": 24,
+      "fallbacks": 0
+    },
+    "code": {
+      "tasks": 24,
+      "successful": 24,
+      "correct": 24,
+      "success_rate": 100.0,
+      "accuracy": 100.0,
+      "average_latency_ms": 43.053,
+      "average_raw_tokens": 13667.08,
+      "average_returned_tokens": 13667.08,
+      "average_reduction_percent": 0.0,
+      "total_tool_calls": 24,
+      "fallbacks": 0
+    },
+    "optimizer": {
+      "tasks": 24,
+      "successful": 24,
+      "correct": 24,
+      "success_rate": 100.0,
+      "accuracy": 100.0,
+      "average_latency_ms": 45.575,
+      "average_raw_tokens": 13669.33,
+      "average_returned_tokens": 215.21,
+      "average_reduction_percent": 45.69,
+      "total_tool_calls": 24,
+      "fallbacks": 0
+    }
+  }
+}

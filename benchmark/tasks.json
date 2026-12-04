@@ -1,0 +1,369 @@
+
+{
+  "version": 1,
+  "dataset": "ultimate-token-optimizer-company-benchmark",
+  "description": "24 deterministic read-only benchmark tasks across Billing, Orders, CRM and Inventory.",
+  "environment": {
+    "server_mode": "real",
+    "database": "isolated benchmark database",
+    "read_only": true
+  },
+  "modes": [
+    "baseline",
+    "trim",
+    "code",
+    "optimizer"
+  ],
+  "tasks": [
+    {
+      "task_id": "billing_001",
+      "domain": "billing",
+      "category": "lookup",
+      "server_id": "billing",
+      "tool_name": "get_invoice",
+      "arguments": {"invoice_id": "INV-00042"},
+      "expected": {
+        "invoice_id": "INV-00042",
+        "customer_id": "C0067",
+        "customer_name": "Ravi Murphy",
+        "amount": 312.5,
+        "status": "paid"
+      }
+    },
+    {
+      "task_id": "billing_002",
+      "domain": "billing",
+      "category": "filtered_listing",
+      "server_id": "billing",
+      "tool_name": "list_invoices",
+      "arguments": {"status": "paid"},
+      "expected": {
+        "count": 1311,
+        "total_amount": 858883.0,
+        "status": "paid"
+      }
+    },
+    {
+      "task_id": "billing_003",
+      "domain": "billing",
+      "category": "multi_filter",
+      "server_id": "billing",
+      "tool_name": "list_invoices",
+      "arguments": {
+        "status": "overdue",
+        "customer_id": "C0067"
+      },
+      "expected": {
+        "count": 2,
+        "total_amount": 802.0,
+        "status": "overdue",
+        "customer_id": "C0067"
+      }
+    },
+    {
+      "task_id": "billing_004",
+      "domain": "billing",
+      "category": "search",
+      "server_id": "billing",
+      "tool_name": "search_invoices",
+      "arguments": {
+        "query": "Ravi Murphy",
+        "limit": 10
+      },
+      "expected": {
+        "count": 10,
+        "matching_customer": "Ravi Murphy"
+      }
+    },
+    {
+      "task_id": "billing_005",
+      "domain": "billing",
+      "category": "aggregation",
+      "server_id": "billing",
+      "tool_name": "revenue_summary",
+      "arguments": {},
+      "expected": {
+        "group_count": 3,
+        "breakdown": [
+          {"status": "overdue", "invoice_count": 532, "total_amount": 330057.0},
+          {"status": "paid", "invoice_count": 1311, "total_amount": 858883.0},
+          {"status": "unpaid", "invoice_count": 157, "total_amount": 101092.0}
+        ]
+      }
+    },
+    {
+      "task_id": "billing_006",
+      "domain": "billing",
+      "category": "search",
+      "server_id": "billing",
+      "tool_name": "search_invoices",
+      "arguments": {
+        "query": "INV-00042",
+        "status": "paid",
+        "limit": 5
+      },
+      "expected": {
+        "count": 1,
+        "invoice_id": "INV-00042",
+        "status": "paid"
+      }
+    },
+    {
+      "task_id": "orders_001",
+      "domain": "orders",
+      "category": "lookup",
+      "server_id": "orders",
+      "tool_name": "get_order",
+      "arguments": {"order_id": 1042},
+      "expected": {
+        "order_id": 1042,
+        "customer_id": "C0084",
+        "customer_name": "Tomas Wang",
+        "status": "delivered",
+        "carrier": "UPS",
+        "tracking_number": "TRK324181555",
+        "total": 631.12
+      }
+    },
+    {
+      "task_id": "orders_002",
+      "domain": "orders",
+      "category": "filtered_listing",
+      "server_id": "orders",
+      "tool_name": "list_orders",
+      "arguments": {"status": "delivered"},
+      "expected": {
+        "count": 141,
+        "status": "delivered"
+      }
+    },
+    {
+      "task_id": "orders_003",
+      "domain": "orders",
+      "category": "search",
+      "server_id": "orders",
+      "tool_name": "search_orders",
+      "arguments": {
+        "query": "1042",
+        "limit": 10
+      },
+      "expected": {
+        "count": 1,
+        "order_id": 1042
+      }
+    },
+    {
+      "task_id": "orders_004",
+      "domain": "orders",
+      "category": "lookup",
+      "server_id": "orders",
+      "tool_name": "track_shipment",
+      "arguments": {"order_id": 1042},
+      "expected": {
+        "order_id": 1042,
+        "carrier": "UPS",
+        "tracking_number": "TRK324181555"
+      }
+    },
+    {
+      "task_id": "orders_005",
+      "domain": "orders",
+      "category": "aggregation",
+      "server_id": "orders",
+      "tool_name": "order_statistics",
+      "arguments": {},
+      "expected": {
+        "total_orders": 500,
+        "total_value": 230815.79,
+        "by_status": [
+          {"status": "cancelled", "order_count": 117, "total_value": 56867.96},
+          {"status": "delivered", "order_count": 141, "total_value": 64666.2},
+          {"status": "processing", "order_count": 119, "total_value": 56430.27},
+          {"status": "shipped", "order_count": 123, "total_value": 52851.36}
+        ]
+      }
+    },
+    {
+      "task_id": "orders_006",
+      "domain": "orders",
+      "category": "filtered_listing",
+      "server_id": "orders",
+      "tool_name": "list_orders",
+      "arguments": {"status": "processing"},
+      "expected": {
+        "count": 119,
+        "status": "processing"
+      }
+    },
+    {
+      "task_id": "crm_001",
+      "domain": "crm",
+      "category": "lookup",
+      "server_id": "crm",
+      "tool_name": "get_customer",
+      "arguments": {"customer_id": "C0001"},
+      "expected": {
+        "customer_id": "C0001",
+        "name": "Hiro Garcia",
+        "email": "hiro.garcia1@customer.example",
+        "tier": "pro",
+        "region": "north"
+      }
+    },
+    {
+      "task_id": "crm_002",
+      "domain": "crm",
+      "category": "filtered_listing",
+      "server_id": "crm",
+      "tool_name": "list_customers",
+      "arguments": {"region": "north"},
+      "expected": {
+        "count": 52,
+        "region": "north"
+      }
+    },
+    {
+      "task_id": "crm_003",
+      "domain": "crm",
+      "category": "filtered_listing",
+      "server_id": "crm",
+      "tool_name": "list_customers",
+      "arguments": {"tier": "pro"},
+      "expected": {
+        "count": 77,
+        "tier": "pro"
+      }
+    },
+    {
+      "task_id": "crm_004",
+      "domain": "crm",
+      "category": "search",
+      "server_id": "crm",
+      "tool_name": "search_customers",
+      "arguments": {
+        "query": "Hiro Garcia",
+        "limit": 10
+      },
+      "expected": {
+        "count": 2,
+        "matching_customer_id": "C0001"
+      }
+    },
+    {
+      "task_id": "crm_005",
+      "domain": "crm",
+      "category": "aggregation",
+      "server_id": "crm",
+      "tool_name": "customer_summary",
+      "arguments": {"customer_id": "C0001"},
+      "expected": {
+        "customer_id": "C0001",
+        "order_count": 1,
+        "order_value": 629.12,
+        "invoice_count": 7,
+        "invoiced_amount": 4289.0,
+        "paid_amount": 2605.0,
+        "outstanding_amount": 1684.0
+      }
+    },
+    {
+      "task_id": "crm_006",
+      "domain": "crm",
+      "category": "filtered_listing",
+      "server_id": "crm",
+      "tool_name": "customer_invoice_history",
+      "arguments": {
+        "customer_id": "C0001",
+        "status": "paid",
+        "limit": 50
+      },
+      "expected": {
+        "count": 4,
+        "customer_id": "C0001",
+        "status": "paid"
+      }
+    },
+    {
+      "task_id": "inventory_001",
+      "domain": "inventory",
+      "category": "lookup",
+      "server_id": "inventory",
+      "tool_name": "get_product",
+      "arguments": {"product_id": "PRD-0001"},
+      "expected": {
+        "product_id": "PRD-0001",
+        "sku": "ELEC-1001",
+        "name": "Wireless Keyboard",
+        "category": "Electronics",
+        "warehouse": "Chennai",
+        "quantity": 85,
+        "unit_price": 2499.5
+      }
+    },
+    {
+      "task_id": "inventory_002",
+      "domain": "inventory",
+      "category": "filtered_listing",
+      "server_id": "inventory",
+      "tool_name": "list_inventory",
+      "arguments": {"category": "Electronics"},
+      "expected": {
+        "count": 6,
+        "category": "Electronics"
+      }
+    },
+    {
+      "task_id": "inventory_003",
+      "domain": "inventory",
+      "category": "filtered_listing",
+      "server_id": "inventory",
+      "tool_name": "list_inventory",
+      "arguments": {"warehouse": "Chennai"},
+      "expected": {
+        "count": 5,
+        "warehouse": "Chennai"
+      }
+    },
+    {
+      "task_id": "inventory_004",
+      "domain": "inventory",
+      "category": "search",
+      "server_id": "inventory",
+      "tool_name": "search_products",
+      "arguments": {
+        "query": "Wireless Keyboard",
+        "limit": 10
+      },
+      "expected": {
+        "count": 1,
+        "product_id": "PRD-0001"
+      }
+    },
+    {
+      "task_id": "inventory_005",
+      "domain": "inventory",
+      "category": "filtered_listing",
+      "server_id": "inventory",
+      "tool_name": "low_stock_alerts",
+      "arguments": {"limit": 100},
+      "expected": {
+        "count": 7
+      }
+    },
+    {
+      "task_id": "inventory_006",
+      "domain": "inventory",
+      "category": "aggregation",
+      "server_id": "inventory",
+      "tool_name": "inventory_summary",
+      "arguments": {"warehouse": "Chennai"},
+      "expected": {
+        "warehouse": "Chennai",
+        "sku_count": 5,
+        "units_on_hand": 565,
+        "stock_value": 597477.5,
+        "low_stock_count": 0
+      }
+    }
+  ]
+}

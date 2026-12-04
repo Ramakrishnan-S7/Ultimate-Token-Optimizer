@@ -1,3 +1,4 @@
+
 # Per-tool field allowlists. Tools not listed use safe_default_fields.
 safe_default_fields:
   - output
@@ -13,23 +14,76 @@ safe_default_fields:
 tools:
   search_web:
     fields: [output, results, title, url, snippet, score]
+
   read_file:
     fields: [path, content, size, lines]
+
   run_query:
     fields: [columns, rows, row_count, total_amount, amount]
+
   send_email:
     fields: [status, recipient, sent]
+
+  # Billing
   list_invoices:
-    fields: [invoices, count, total_amount, invoice_id, customer_id, customer_name, customer_email, amount, status, due_on]
+    fields: [invoices, count, total_amount, invoice_id, customer_id, customer_name, customer_email, amount, currency, status, issued_on, due_on, paid_on]
+
   get_invoice:
-    fields: [invoice_id, customer_id, customer_name, amount, currency, status, issued_on, due_on, paid_on]
+    fields: [invoice_id, customer_id, customer_name, customer_email, amount, currency, status, issued_on, due_on, paid_on]
+
+  search_invoices:
+    fields: [invoices, count, query, invoice_id, customer_id, customer_name, customer_email, amount, currency, status, issued_on, due_on, paid_on]
+
+  revenue_summary:
+    fields: [month, breakdown, group_count, currency, status, invoice_count, total_amount]
+
+  # Orders
   list_orders:
-    fields: [orders, count, order_id, customer_name, status, eta]
+    fields: [orders, count, order_id, customer_id, customer_name, status, eta, carrier, tracking_number, total]
+
   get_order:
-    fields: [order_id, status, placed_on, eta, carrier, tracking_number, total]
+    fields: [order_id, customer_id, customer_name, status, placed_on, eta, carrier, tracking_number, total, items]
+
+  search_orders:
+    fields: [orders, count, query, order_id, customer_id, customer_name, status, placed_on, eta, carrier, tracking_number, total]
+
+  track_shipment:
+    fields: [order_id, customer_name, status, carrier, tracking_number, eta]
+
+  order_statistics:
+    fields: [by_status, total_orders, total_value, status, order_count]
+
+  # CRM
   list_customers:
     fields: [customers, count, customer_id, name, email, tier, region]
+
   get_customer:
     fields: [customer_id, name, email, tier, region, phone]
+
+  search_customers:
+    fields: [customers, count, query, customer_id, name, email, tier, region, phone]
+
+  customer_summary:
+    fields: [customer, orders, invoices, customer_id, name, email, tier, region, order_count, order_value, invoice_count, invoiced_amount, paid_amount, outstanding_amount]
+
+  customer_invoice_history:
+    fields: [invoices, count, customer_id, invoice_id, customer_name, customer_email, amount, currency, status, issued_on, due_on, paid_on]
+
+  # Inventory
+  inventory_summary:
+    fields: [warehouse, totals, by_warehouse, sku_count, units_on_hand, stock_value, low_stock_count]
+
+  list_inventory:
+    fields: [products, inventory, items, count, product_id, sku, name, category, warehouse, quantity, unit_price]
+
+  get_product:
+    fields: [product_id, sku, name, category, warehouse, quantity, unit_price, updated_on]
+
+  search_products:
+    fields: [products, count, product_id, sku, name, category, warehouse, quantity, unit_price]
+
+  low_stock_alerts:
+    fields: [products, alerts, items, count, product_id, sku, name, category, warehouse, quantity, reorder_level]
+
   fetch_page:
     fields: [url, title, content]
