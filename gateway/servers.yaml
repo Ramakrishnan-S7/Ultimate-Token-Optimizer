@@ -32,3 +32,22 @@ servers:
     env:
       SMTP_HOST: "smtp.example.com"
       SMTP_PORT: "587"
+
+  # ── Demo servers with large, deterministic data (gateway/demo_data.py) ──
+  - id: billing
+    transport: stdio
+    command: ["python", "-m", "demo_billing_server"]
+    tags: [billing, read, internal]
+    description: "Demo billing server: ~2,000 invoices"
+
+  - id: orders
+    transport: stdio
+    command: ["python", "-m", "demo_orders_server"]
+    tags: [orders, read, internal]
+    description: "Demo order server: 500 orders"
+
+  - id: crm
+    transport: stdio
+    command: ["python", "-m", "demo_crm_server"]
+    tags: [crm, read, internal]
+    description: "Demo CRM server: 200 customers"
