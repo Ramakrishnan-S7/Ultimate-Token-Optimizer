@@ -63,12 +63,15 @@ class AuditLogger:
             entries = list(self._buffer)
 
         counts: dict[str, int]   = {}
+        with_status: dict[str, int] = {}
         success: dict[str, int]  = {}
         latency: dict[str, list] = {}
 
         for e in entries:
             ev = e["event"]
             counts[ev]  = counts.get(ev, 0) + 1
+            if "status" in e:
+                with_status[ev] = with_status.get(ev, 0) + 1
             if e.get("status") == "success":
                 success[ev] = success.get(ev, 0) + 1
             if "latency_ms" in e:
@@ -79,7 +82,9 @@ class AuditLogger:
             lats = latency.get(ev, [])
             result[ev] = {
                 "count": cnt,
-                "success_rate": round(success.get(ev, 0) / cnt, 3),
+                # None for events that carry no status (e.g. plan_task)
+                "success_rate": (round(success.get(ev, 0) / with_status[ev], 3)
+                                 if with_status.get(ev) else None),
                 "avg_latency_ms": round(sum(lats) / len(lats), 1) if lats else None,
             }
         return result

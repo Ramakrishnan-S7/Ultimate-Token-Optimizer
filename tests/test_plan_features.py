@@ -288,3 +288,63 @@ class TestGatewayFlows:
         with pytest.raises(HTTPException) as exc:
             run(server.decide_approval("nope", server.ApprovalDecisionRequest(approve=True)))
         assert exc.value.status_code == 404
+
+
+# ─── Token metrics (/metrics) ─────────────────────────────────────────────────
+
+class TestMetrics:
+    def test_snapshot_math(self):
+        from gateway.metrics import TokenMetrics
+
+        m = TokenMetrics()
+        m.record_trim({"before_tokens": 1000, "after_tokens": 100})
+        m.record_code(9000, 100)
+        snap = m.snapshot()
+        assert snap["trim"]["saved_tokens"] == 900 and snap["trim"]["saved_pct"] == 90.0
+        assert snap["code"]["runs"] == 1 and snap["code"]["saved_tokens"] == 8900
+        assert snap["total"]["raw_tokens"] == 10_000 and snap["total"]["saved_pct"] == 98.0
+        m.reset()
+        assert m.snapshot()["total"]["raw_tokens"] == 0
+
+    def test_unknown_encoding_falls_back_to_estimate(self, monkeypatch):
+        from trimming import metrics
+
+        monkeypatch.setenv("TOKEN_ENCODING", "no_such_encoding")
+        assert metrics.encoding_name() == "approx-4-chars"
+        assert metrics.count_tokens("abcdefgh") == 2
+
+    def test_trimmed_call_is_counted(self, monkeypatch):
+        _gateway(monkeypatch)
+        server.token_metrics.reset()
+        call(server_id="billing", tool_name="list_invoices",
+             arguments={"status": "overdue"}, caller_id="agent")
+        snap = run(server.metrics())["tokens"]
+        assert snap["trim"]["calls"] >= 1
+        assert snap["trim"]["raw_tokens"] > snap["trim"]["returned_tokens"] > 0
+
+    def test_code_mode_run_is_counted(self, monkeypatch):
+        from codemode import DenoCodeRunner, find_deno
+
+        if not find_deno():
+            pytest.skip("Deno not installed")
+        _gateway(monkeypatch)
+        monkeypatch.setattr(server, "runner", DenoCodeRunner(), raising=False)
+        server.token_metrics.reset()
+        script = ('const r = await tools.billing.list_invoices({ status: "unpaid" });'
+                  "return r.count;")
+        resp = run(server.run_code(server.RunCodeRequest(code=script, caller_id="agent"),
+                                   request=None))
+        assert resp["ok"], resp
+        code = run(server.metrics())["tokens"]["code"]
+        assert code["runs"] == 1
+        assert code["raw_tokens"] > 1000 > code["returned_tokens"]
+
+    def test_router_stats(self):
+        from router.adaptive import AdaptiveRouter
+
+        router = AdaptiveRouter(pool=None, runner=None, audit=None)
+        router.record_outcome("t1", "direct", success=True, latency_ms=10)
+        router.record_outcome("t2", "direct", success=False, latency_ms=30)
+        stats = router.stats()
+        assert stats["direct"] == {"calls": 2, "success_rate": 0.5, "avg_latency_ms": 20.0}
+        assert stats["code"]["calls"] == 0
