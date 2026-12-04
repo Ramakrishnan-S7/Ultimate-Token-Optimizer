@@ -207,47 +207,7 @@ class TestAdaptiveRouterModes:
         assert result["execution_mode"] == "code"
 
 
-# ─── Code Runner Tests ────────────────────────────────────────────────────────
-
-class TestCodeRunner:
-    @pytest.fixture
-    def runner(self):
-        from router.code_runner import CodeRunner
-        return CodeRunner()
-
-    def test_simple_math(self, runner):
-        result = asyncio.run(
-            runner.execute("result = 2 + 2")
-        )
-        assert result["result"] == 4
-        assert result["error"] is None
-
-    def test_print_captured(self, runner):
-        result = asyncio.run(
-            runner.execute("print('hello world')")
-        )
-        assert "hello world" in result["stdout"]
-
-    def test_timeout(self, runner):
-        code = "import time; time.sleep(12)"
-        result = asyncio.run(
-            runner.execute(code)
-        )
-        assert result["error"] is not None
-        assert "timed out" in result["error"].lower() or result["error"]
-
-    def test_blocked_import(self, runner):
-        result = asyncio.run(
-            runner.execute("import os; result = os.listdir('/')")
-        )
-        # os is not in safe builtins, so this should raise NameError
-        assert result["error"] is not None or result["result"] is None
-
-    def test_context_injection(self, runner):
-        result = asyncio.run(
-            runner.execute("result = x * 2", context={"x": 21})
-        )
-        assert result["result"] == 42
+# Code Mode runner tests live in tests/test_code_mode.py
 
 
 # ─── Trade-off Model Tests ────────────────────────────────────────────────────

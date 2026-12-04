@@ -5,7 +5,8 @@ FastAPI gateway exposing tool discovery and execution endpoints:
   POST /find_tools   – discover available tools across MCP servers
   POST /execute_request – deterministic tool selection and routine execution
   POST /call_tool    – direct tool invocation (low-latency, high-control)
-  POST /run_code     – code-mode execution via sandboxed Python
+  POST /run_code     – Code Mode: agent-written TypeScript in a Deno sandbox
+  POST /code_stubs   – TypeScript declarations of the tools for Code Mode
 
 Execution requests pass through:
   1. PolicyEngine  – YAML-driven allow/deny/require-approval rules
@@ -35,7 +36,7 @@ from gateway.approval import ApprovalHook
 from audit.logger import AuditLogger
 from policy.engine import PolicyEngine, PolicyDecision
 from router.adaptive import AdaptiveRouter
-from router.code_runner import CodeRunner
+from codemode import DenoCodeRunner, Limits, ToolDeniedError, generate_stubs
 from retrieval.argument_processor import ArgumentProcessor
 from retrieval.decision import ToolDecisionEngine
 from retrieval.models import ToolSpec
@@ -61,12 +62,20 @@ class CallToolRequest(BaseModel):
     caller_id: str = "anonymous"
     risk_level: str = "low"          # low | medium | high
 
+class CodeLimits(BaseModel):
+    timeout_s: float = Field(default=10.0, gt=0, le=60)
+    memory_mb: int = Field(default=128, ge=16, le=1024)
+    max_tool_calls: int = Field(default=50, ge=0, le=500)
+    max_output_bytes: int = Field(default=64_000, ge=1_000, le=1_000_000)
+
 class RunCodeRequest(BaseModel):
+    """Run an agent-written TypeScript/JavaScript script (function body) in Code Mode."""
     task_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     code: str
     context: dict[str, Any] = Field(default_factory=dict)
     caller_id: str = "anonymous"
     risk_level: str = "low"
+    limits: CodeLimits = Field(default_factory=CodeLimits)
 
 class RouteTaskRequest(BaseModel):
     """Let the router decide mode automatically."""
@@ -94,7 +103,7 @@ policy: PolicyEngine
 router: AdaptiveRouter
 approval: ApprovalHook
 audit: AuditLogger
-runner: CodeRunner
+runner: DenoCodeRunner
 MCP_TOOL_TIMEOUT_SECONDS = float(os.getenv("MCP_TOOL_TIMEOUT_SECONDS", "30"))
 
 
@@ -104,7 +113,7 @@ async def lifespan(app: FastAPI):
     audit   = AuditLogger()
     policy  = PolicyEngine("policy/policy.yaml")
     pool    = MCPConnectionPool("gateway/servers.yaml")
-    runner  = CodeRunner()
+    runner  = DenoCodeRunner(bridge_factory=_make_sandbox_bridge)
     approval = ApprovalHook()
     router  = AdaptiveRouter(pool, runner, audit)
 
@@ -176,6 +185,78 @@ def _selection_top_k() -> int:
     if top_k < 1:
         raise ValueError("tool selection top_k must be at least 1")
     return top_k
+
+
+def _make_sandbox_bridge(task_id: str, risk_level: str, approved: bool):
+    """
+    Build the tool bridge for one Code Mode run.
+
+    Every `tools.call()` inside the sandbox lands here. The gateway applies the
+    same policy as /call_tool (with caller "sandbox:<task_id>" and the tool's
+    effect/source tags), logs the call, and returns the RAW result: data stays
+    inside the sandbox, so it is not trimmed.
+    """
+    caller = f"sandbox:{task_id}"
+
+    async def bridge(tool: str, arguments: dict[str, Any]) -> Any:
+        server_id, sep, tool_name = tool.partition("__")
+        if not sep or not server_id or not tool_name:
+            raise ValueError(f"tool name must look like 'server__tool', got {tool!r}")
+
+        meta = await _tool_meta(server_id, tool_name)
+        decision = policy.evaluate("call_tool", {
+            "server_id": server_id,
+            "tool_name": tool_name,
+            "caller": caller,
+            "risk_level": risk_level,
+            "effect": meta.get("effect", ""),
+            "source": meta.get("source", ""),
+        })
+        blocked_reason = None
+        if decision.action == "deny":
+            blocked_reason = f"Policy denied: {decision.reason}"
+        elif decision.action == "require_approval" and not approved:
+            blocked_reason = (
+                f"Needs approval ({decision.reason}); "
+                "make this call directly instead of from Code Mode"
+            )
+        if blocked_reason:
+            audit.log("sandbox_call_tool", request_id=task_id, server_id=server_id,
+                      tool_name=tool_name, caller=caller, risk_level=risk_level,
+                      status="denied", rule_id=decision.rule_id, error=blocked_reason)
+            raise ToolDeniedError(blocked_reason)
+
+        t0 = time.monotonic()
+        status, error = "success", None
+        try:
+            return await asyncio.wait_for(
+                pool.call_tool(server_id, tool_name, arguments),
+                timeout=MCP_TOOL_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            status, error = "error", f"MCP tool call timed out after {MCP_TOOL_TIMEOUT_SECONDS:g}s"
+            raise RuntimeError(error)
+        except Exception as exc:
+            status, error = "error", str(exc)
+            raise
+        finally:
+            audit.log("sandbox_call_tool", request_id=task_id, server_id=server_id,
+                      tool_name=tool_name, caller=caller, risk_level=risk_level,
+                      status=status, error=error,
+                      latency_ms=round((time.monotonic() - t0) * 1000, 2))
+
+    return bridge
+
+
+async def _tool_meta(server_id: str, tool_name: str) -> dict[str, str]:
+    """Return {returns, effect, source} tags for one tool ({} if unknown)."""
+    if server_id not in pool.servers:
+        return {}
+    raw = await pool.find_tools(server_ids=[server_id])
+    matches = [t for t in raw if t.get("name") == tool_name]
+    if not matches:
+        return {}
+    return load_tool_specs(matches)[0].meta
 
 
 async def _maybe_approve(task_id: str, payload: dict) -> None:
@@ -427,8 +508,14 @@ async def execute_request(req: ExecuteRequest):
 
 @app.post("/run_code")
 async def run_code(req: RunCodeRequest, request: Request):
-    """Execute code in sandbox – useful for chaining tool calls or heavy transforms."""
-    t0 = time.monotonic()
+    """
+    Code Mode: run an agent-written TypeScript/JavaScript script in a Deno
+    sandbox. The script is the body of an async function; it reaches tools only
+    via `tools.call(...)`, which the gateway policy-checks and audits.
+
+    Script failures return 200 with ok=false and code_failed=true, so the
+    caller can fall back to direct calls (fallback="trim").
+    """
     request_id = req.task_id
 
     decision = policy.evaluate("run_code", {
@@ -437,29 +524,56 @@ async def run_code(req: RunCodeRequest, request: Request):
     })
     _check_policy(decision, request_id)
 
-    if req.risk_level in ("medium", "high"):
+    approved = False
+    if decision.action == "require_approval" or req.risk_level in ("medium", "high"):
         await _maybe_approve(request_id, {"code_snippet": req.code[:200]})
+        approved = True
 
-    try:
-        result = await runner.execute(req.code, context=req.context)
-        status = "success"
-        error = None
-    except Exception as exc:
-        result = None
-        status = "error"
-        error = str(exc)
+    outcome = await runner.run_code(
+        req.code,
+        Limits(**req.limits.model_dump()),
+        bridge=_make_sandbox_bridge(request_id, req.risk_level, approved),
+        context=req.context,
+    )
 
-    latency_ms = round((time.monotonic() - t0) * 1000, 2)
     audit.log("run_code", request_id=request_id, caller=req.caller_id,
-              risk_level=req.risk_level, status=status,
-              latency_ms=latency_ms, error=error)
+              risk_level=req.risk_level,
+              status="success" if outcome.ok else "error",
+              error_type=outcome.error_type,
+              tool_calls=len(outcome.tool_calls),
+              latency_ms=outcome.latency_ms, error=outcome.error)
+    router.record_outcome(request_id, "code", success=outcome.ok,
+                          latency_ms=outcome.latency_ms)
 
-    if status == "error":
-        raise HTTPException(status_code=500, detail=error)
+    return {
+        "request_id": request_id,
+        "mode": "code",
+        **outcome.to_dict(),
+        "fallback": "trim" if outcome.code_failed else None,
+    }
 
-    router.record_outcome(request_id, "code", success=True, latency_ms=latency_ms)
-    return {"request_id": request_id, "result": result, "latency_ms": latency_ms,
-            "mode": "code"}
+
+@app.post("/code_stubs")
+async def code_stubs(req: FindToolsRequest):
+    """
+    Return TypeScript declarations for the tools a Code Mode script can call.
+    With a query, only the top-ranked tools are included (smaller prompt).
+    """
+    decision = policy.evaluate("find_tools", {"query": req.query, "caller": "gateway"})
+    _check_policy(decision, "code_stubs")
+
+    raw = await pool.find_tools(
+        query="",
+        tags=req.tags,
+        server_ids=req.server_ids or list(pool.servers.keys()),
+    )
+    specs = load_tool_specs(raw)
+    if req.query.strip():
+        specs = await run_in_threadpool(_rank_tool_specs, specs, req.query)
+    return {
+        "tools": [spec.name for spec in specs],
+        "stubs": generate_stubs(specs),
+    }
 
 
 @app.post("/route_task")

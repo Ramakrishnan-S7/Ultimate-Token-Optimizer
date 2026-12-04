@@ -23,6 +23,18 @@ rules:
     action: deny
     reason: "Destructive tools are blocked; request an admin override"
 
+  # ── Code Mode is read-only ───────────────────────────────────────────────
+  # Tool calls made from inside the Deno sandbox arrive with caller
+  # "sandbox:<task_id>" and the tool's effect tag. Writes/sends must go
+  # through direct calls, where each one is visible and checkable.
+  - id: sandbox_read_only
+    match:
+      operation: call_tool
+      caller: "sandbox:*"
+      effect: write
+    action: deny
+    reason: "Write tools are blocked in Code Mode; call them directly"
+
   # ── High-risk direct calls require human approval ────────────────────────
   - id: approve_high_risk_direct
     match:
