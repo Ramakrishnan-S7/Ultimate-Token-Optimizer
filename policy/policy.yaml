@@ -35,6 +35,26 @@ rules:
     action: deny
     reason: "Write tools are blocked in Code Mode; call them directly"
 
+  # ── Taint: writes must not use values from external/untrusted data ───────
+  # arg_source is the least-trusted source among the call's arguments,
+  # computed by policy/taint.py (e.g. an email address that appeared only in
+  # a fetched web page).
+  - id: block_tainted_writes
+    match:
+      operation: call_tool
+      effect: write
+      arg_source: external
+    action: deny
+    reason: "A write uses a value that came from an external source (possible prompt injection)"
+
+  # ── Writes need a person's approval (once per call, or once per batch) ───
+  - id: approve_writes
+    match:
+      operation: call_tool
+      effect: write
+    action: require_approval
+    reason: "Write actions need approval; use POST /approvals/batch to approve many at once"
+
   # ── High-risk direct calls require human approval ────────────────────────
   - id: approve_high_risk_direct
     match:

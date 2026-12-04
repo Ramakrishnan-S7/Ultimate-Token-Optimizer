@@ -20,7 +20,7 @@ tools:
   send_email:
     fields: [status, recipient, sent]
   list_invoices:
-    fields: [invoices, count, total_amount, invoice_id, customer_id, customer_name, amount, status, due_on]
+    fields: [invoices, count, total_amount, invoice_id, customer_id, customer_name, customer_email, amount, status, due_on]
   get_invoice:
     fields: [invoice_id, customer_id, customer_name, amount, currency, status, issued_on, due_on, paid_on]
   list_orders:

@@ -19,6 +19,8 @@ gateway/server.py
     POST /call_tool     – direct, single-shot MCP tool invocation
     POST /run_code      – Code Mode: agent-written TypeScript in a Deno sandbox
     POST /code_stubs    – TypeScript declarations of tools for Code Mode
+    POST /plan_task     – find tools for a task and choose TRIM vs CODE
+    GET  /approvals, POST /approvals/{id}/decision, POST /approvals/batch
     POST /route_task    – let the AdaptiveRouter choose mode automatically
     GET  /health        – liveness probe
     GET  /audit/recent  – last N audit entries
@@ -80,6 +82,19 @@ router/feature_extractor.py
     [5] direct_success_rate   – rolling rate from RollingStats
     [6] code_success_rate     – rolling rate from RollingStats
     [7] direct_latency_norm   – direct avg latency normalised to [0,1]
+
+router/choose_route.py
+  Rule-based choose_route(task, tools, code_failed) -> "TRIM" | "CODE" from
+  tool tags {returns, effect, source}; used by AdaptiveRouter and /plan_task.
+
+policy/taint.py
+  TaintTracker: remembers identifiers (emails, URLs, domains) seen in external
+  vs internal tool results per caller; arg_sources() labels call arguments so
+  policy can deny writes that use external data.
+
+gateway/demo_data.py
+  Large deterministic demo servers (billing, orders, crm) and an external page
+  with a prompt injection.
 
 router/code_runner.py
   Compatibility alias: CodeRunner = codemode.DenoCodeRunner.
