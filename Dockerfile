@@ -7,9 +7,9 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Official Deno binary, pinned to the version Code Mode was tested with.
-FROM denoland/deno:bin-2.5.6 AS deno
+FROM docker.io/denoland/deno:bin-2.5.6 AS deno
 
-FROM python:3.13-slim
+FROM docker.io/library/python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
