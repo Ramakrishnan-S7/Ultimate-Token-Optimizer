@@ -197,13 +197,54 @@ Features include:
 
 The dashboard reads actual JSON and JSONL benchmark outputs from `benchmark/results/`.
 
-### Dashboard Preview
+### Live Deployment
 
-Start the dashboard using Docker Compose and access:
+The project is deployed on Render. The hosted instance may take around 50 seconds or more to wake after a period of inactivity because it uses a free web-service instance.
+
+- **Project Portal:** https://ultimate-token-optimizer.onrender.com/
+- **Benchmark Dashboard:** https://ultimate-token-optimizer.onrender.com/dashboard
+- **Interactive API Documentation:** https://ultimate-token-optimizer.onrender.com/docs
+- **System Health:** https://ultimate-token-optimizer.onrender.com/health
+
+### Project Screenshots
+
+#### 1. Project Landing Page
+
+The central portal links to the benchmark dashboard, API documentation, source repository, and system health endpoint.
+
+![Ultimate Token Optimizer landing page](screenshots/landing-page.webp)
+
+#### 2. Benchmark Dashboard — Overview
+
+Shows the selected benchmark run, token reduction, correctness, successful executions, latency, and optimization-mode comparison.
+
+![Benchmark dashboard overview](screenshots/benchmark-dashboard-overview.webp)
+
+#### 3. Benchmark Dashboard — Detailed Results
+
+Shows token reduction and latency comparisons, domain-level performance, and individual task execution records.
+
+![Benchmark dashboard detailed results](screenshots/benchmark-dashboard-details.webp)
+
+#### 4. API Documentation — Endpoints
+
+Interactive Swagger UI for exploring the gateway's tool discovery, execution, routing, approval, health, metrics, and audit endpoints.
+
+![API documentation endpoints](screenshots/api-documentation-endpoints.webp)
+
+#### 5. API Documentation — Schemas
+
+The API documentation also exposes request and response schemas used by the gateway.
+
+![API documentation schemas](screenshots/api-documentation-schemas.webp)
+
+### Local Dashboard
+
+For local development, start the dashboard using Docker Compose and access:
 
 `http://localhost:8002`
 
-The gateway and benchmark services remain available separately:
+The local services remain available separately:
 
 - Gateway: `http://localhost:8000`
 - Benchmark gateway: `http://localhost:8001`
