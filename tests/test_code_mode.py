@@ -309,10 +309,10 @@ class TestRouterFallback:
         router = AdaptiveRouter(pool, runner, audit=None)
         result = run(router.route(
             task_id="t-fallback",
-            description="search the web then summarize the results",
-            server_id="web_search",
-            tool_name="search_web",
-            arguments={"query": "example"},
+            description="total unpaid amount per customer",
+            server_id="billing",
+            tool_name="list_invoices",
+            arguments={"status": "unpaid"},
         ))
         return router, pool, result
 
@@ -334,5 +334,5 @@ class TestRouterFallback:
         runner = DenoCodeRunner(bridge_factory=lambda *_: bridge)
         _, pool, result = self._route(runner)
         assert result["execution_mode"] == "code"
-        assert result["result"] == {"via": "web_search__search_web", "args": {"query": "example"}}
+        assert result["result"] == {"via": "billing__list_invoices", "args": {"status": "unpaid"}}
         pool.call_tool.assert_not_awaited()

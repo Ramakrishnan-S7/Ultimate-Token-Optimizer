@@ -14,6 +14,8 @@ from typing import Any
 
 import yaml
 
+from gateway.demo_data import DEMO_TOOLS, HANDLERS as DEMO_HANDLERS
+
 
 @dataclass
 class MCPServer:
@@ -237,13 +239,17 @@ def _synthetic_tools(server_id: str, tags: list[str]) -> list[dict]:
             "avg_tokens_out": 20,
         }],
     }
+    tools = base.get(server_id, []) + DEMO_TOOLS.get(server_id, [])
     return [
         {**tool, "server_tags": tags}
-        for tool in base.get(server_id, [])
+        for tool in tools
     ]
 
 
 def _synthetic_result(tool_name: str, arguments: dict) -> dict:
+    handler = DEMO_HANDLERS.get(tool_name)
+    if handler is not None:
+        return handler(arguments)
     return {
         "tool": tool_name,
         "arguments": arguments,

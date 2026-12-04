@@ -197,10 +197,10 @@ class TestAdaptiveRouterModes:
         router = AdaptiveRouter(UnusedPool(), FakeRunner(), audit=None)
         result = asyncio.run(router.route(
             task_id="chained-task",
-            description="search the web then summarize the results",
-            server_id="web_search",
-            tool_name="search_web",
-            arguments={"query": "example"},
+            description="total unpaid amount per customer",
+            server_id="billing",
+            tool_name="list_invoices",
+            arguments={"status": "unpaid"},
         ))
 
         assert result["mode"] == "code"

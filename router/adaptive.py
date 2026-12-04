@@ -34,6 +34,8 @@ import numpy as np
 
 from router.feature_extractor import FeatureExtractor
 from router.code_runner import CodeRunner
+from router.choose_route import decide_route
+from retrieval.tool_specs import load_tool_specs
 
 
 MIN_SAMPLES = 20          # train model only after this many observations
@@ -120,8 +122,14 @@ class AdaptiveRouter:
         )
         self._pending_features[task_id] = features
 
-        # 3. Decide
-        execution_mode = self._decide(features, risk_level)
+        # 3. Decide: rule-based TRIM vs CODE from the tool's tags.
+        #    (The learned model below is kept for analysis only.)
+        decision = decide_route(
+            description,
+            [self._tool_spec(server_id, tool_name)],
+            risk_level=risk_level,
+        )
+        execution_mode = "code" if decision.route == "CODE" else "direct"
 
         requires_approval = risk_level == "high"
 
@@ -187,7 +195,23 @@ class AdaptiveRouter:
             "requires_approval": requires_approval,
             "fallback_from": fallback_from,
             "code_error": code_error,
+            "route_reason": (
+                "code failed; fell back to a direct call"
+                if fallback_from else decision.reason
+            ),
         }
+
+    def _tool_spec(self, server_id: str, tool_name: str):
+        """ToolSpec (with returns/effect/source tags) for one tool."""
+        raw = {"name": tool_name, "server_id": server_id}
+        servers = getattr(self.pool, "servers", None)
+        server = servers.get(server_id) if isinstance(servers, dict) else None
+        if server is not None:
+            for tool in getattr(server, "_tools_cache", []) or []:
+                if isinstance(tool, dict) and tool.get("name") == tool_name:
+                    raw = {**tool, "server_id": server_id}
+                    break
+        return load_tool_specs([raw])[0]
 
     def record_outcome(
         self,

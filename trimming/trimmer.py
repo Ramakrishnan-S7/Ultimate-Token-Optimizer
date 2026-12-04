@@ -115,7 +115,8 @@ def _mark_external_text_untrusted(value: Any) -> Any:
 def _allowlist(rules: dict[str, Any], tool: str) -> list[str]:
     tools = rules.get("tools", {})
     if isinstance(tools, dict):
-        tool_rule = tools.get(tool)
+        # Gateway passes namespaced names ("server__tool"); rules may use either.
+        tool_rule = tools.get(tool) or tools.get(tool.split("__", 1)[-1])
         if isinstance(tool_rule, dict):
             fields = tool_rule.get("fields")
             if isinstance(fields, list):

@@ -12,10 +12,24 @@ safe_default_fields:
 
 tools:
   search_web:
-    fields: [title, url, snippet, score]
+    fields: [output, results, title, url, snippet, score]
   read_file:
     fields: [path, content, size, lines]
   run_query:
     fields: [columns, rows, row_count, total_amount, amount]
   send_email:
     fields: [status, recipient, sent]
+  list_invoices:
+    fields: [invoices, count, total_amount, invoice_id, customer_id, customer_name, customer_email, amount, status, due_on]
+  get_invoice:
+    fields: [invoice_id, customer_id, customer_name, amount, currency, status, issued_on, due_on, paid_on]
+  list_orders:
+    fields: [orders, count, order_id, customer_name, status, eta]
+  get_order:
+    fields: [order_id, status, placed_on, eta, carrier, tracking_number, total]
+  list_customers:
+    fields: [customers, count, customer_id, name, email, tier, region]
+  get_customer:
+    fields: [customer_id, name, email, tier, region, phone]
+  fetch_page:
+    fields: [url, title, content]
